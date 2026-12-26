@@ -1,0 +1,37 @@
+[package]
+name = "xenon-live"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.88"
+license = "MIT OR Apache-2.0"
+description = "Lightweight self-hostable Xbox Live-style friends, presence, invites, and parties server for Xbox 360 static recompilations and homebrew ports"
+repository = "https://github.com/yassinsolim/xenon-live"
+readme = "README.md"
+keywords = ["xbox360", "recompilation", "presence", "multiplayer", "social"]
+categories = ["network-programming", "web-programming::http-server", "games"]
+
+[dependencies]
+axum = { version = "0.8", default-features = false, features = ["http1", "json", "query", "tokio", "ws"] }
+getrandom = "0.4"
+hex = "0.4"
+hmac = "0.13"
+p256 = { version = "0.14", default-features = false, features = ["ecdsa", "std"] }
+rusqlite = { version = "0.44", features = ["bundled"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.11"
+tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
+
+[dev-dependencies]
+futures-util = { version = "0.3", default-features = false, features = ["sink"] }
+reqwest = { version = "0.13", default-features = false, features = ["json"] }
+# The release axum itself is built on.
+tokio-tungstenite = "0.29"
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true
+
+[lints.rust]
+unsafe_code = "forbid"

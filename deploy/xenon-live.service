@@ -1,0 +1,58 @@
+[Unit]
+Description=xenon-live, Xbox Live-style friends, presence, invitations and parties server
+After=network.target
+StartLimitIntervalSec=0
+
+# Create the unprivileged service user before enabling:
+#   sudo useradd --system --no-create-home --shell /usr/sbin/nologin xenon-live
+# Install the binary at /usr/local/bin/xenon-live (mode 0755) and replace
+# social.example.com with your public hostname.
+# Rated 1.3 OK under `systemd-analyze security`.
+[Service]
+User=xenon-live
+Group=xenon-live
+Environment=XENON_LIVE_LISTEN=127.0.0.1:3078
+Environment=XENON_LIVE_DB=/var/lib/xenon-live/xenon-live.db
+Environment=XENON_LIVE_AUDIENCE=social.example.com
+ExecStart=/usr/local/bin/xenon-live
+Restart=on-failure
+RestartSec=2
+TimeoutStopSec=10
+StateDirectory=xenon-live
+StateDirectoryMode=0700
+UMask=0077
+
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+ProtectSystem=strict
+ReadWritePaths=/var/lib/xenon-live
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+ProcSubset=pid
+RemoveIPC=yes
+RestrictAddressFamilies=AF_INET
+IPAddressDeny=any
+IPAddressAllow=localhost
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+LimitNOFILE=8192
+MemoryMax=128M
+TasksMax=16
+
+[Install]
+WantedBy=multi-user.target

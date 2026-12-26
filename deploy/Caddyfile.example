@@ -1,0 +1,38 @@
+# Example Caddy v2 configuration for xenon-live (127.0.0.1:3078).
+# Replace social.example.com with your public hostname and set the matching
+# XENON_LIVE_AUDIENCE=social.example.com on the xenon-live service.
+#
+# Privacy note: No access log is enabled, and the default logger excludes the
+# HTTP/proxy/stdlib loggers that would otherwise record client IP addresses.
+# Caddy trusts no upstream proxy by default, so it overwrites X-Forwarded-For
+# with the client's real address (used by xenon-live only for in-memory rate
+# limiting). If you place another proxy or CDN in front of Caddy, configure
+# trusted_proxies accordingly.
+{
+	servers {
+		protocols h1 h2
+		timeouts {
+			read_header 10s
+			read_body 10s
+			write 30s
+			idle 2m
+		}
+	}
+	log default {
+		exclude http.log http.handlers.reverse_proxy http.stdlib
+	}
+}
+
+social.example.com {
+	# handle_path strips /social so /social/v1/me -> /v1/me and /social/ws -> /ws.
+	handle_path /social/* {
+		request_body {
+			max_size 8KB
+		}
+		reverse_proxy 127.0.0.1:3078
+	}
+
+	handle {
+		respond 404
+	}
+}
