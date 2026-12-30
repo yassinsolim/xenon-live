@@ -19,6 +19,9 @@ use tokio_tungstenite::{
 };
 use xenon_live::{App, Config, auth, limit::Rate, models::Xuid, random, router};
 
+#[path = "integration/v02.rs"]
+mod v02;
+
 const AUDIENCE: &str = "social.test";
 const TITLE_A: &str = "fffe0001";
 const TITLE_B: &str = "fffe0002";
@@ -865,7 +868,18 @@ async fn nothing_kept_says_where_a_player_is() {
     }
     assert_eq!(
         columns.iter().filter(|c| c.starts_with("users.")).map(String::as_str).collect::<Vec<_>>(),
-        ["users.xuid", "users.public_key", "users.friend_code", "users.gamertag"]
+        [
+            "users.xuid",
+            "users.public_key",
+            "users.friend_code",
+            "users.gamertag",
+            "users.motto",
+            "users.bio",
+            "users.avatar_id",
+            "users.zone",
+            "users.appearance",
+            "users.created_at"
+        ]
     );
     db.execute_batch("PRAGMA wal_checkpoint(TRUNCATE)").unwrap();
     let file = std::fs::read(&server.config.database).unwrap();
