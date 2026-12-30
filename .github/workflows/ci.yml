@@ -20,3 +20,102 @@ jobs:
       - run: cargo fmt --check
       - run: cargo clippy --all-targets -- -D warnings
       - run: cargo test --locked
+
+  # The oldest Rust that Cargo.toml promises.
+  msrv:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.88
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo check --locked
+
+  sdk:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: cmake -S sdk -B build -DCMAKE_BUILD_TYPE=Release
+      - run: cmake --build build --config Release
+      - run: ctest --test-dir build -C Release --output-on-failure
+
+  # The desktop transport, curl and all, against the real server.
+  live:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    env:
+      XENON_LIVE_AUDIENCE: social.test
+      XENON_LIVE_TITLES_DIR: examples/titles
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libcurl4-openssl-dev libssl-dev
+      - if: runner.os == 'macOS'
+        run: echo "OPENSSL_ROOT_DIR=$(brew --prefix openssl@3)" >> "$GITHUB_ENV"
+      - if: runner.os == 'Windows'
+        run: |
+          vcpkg install curl:x64-windows
+          echo "CMAKE_TOOLCHAIN_FILE=$VCPKG_INSTALLATION_ROOT\\scripts\\buildsystems\\vcpkg.cmake" >> "$GITHUB_ENV"
+      - run: cargo build --release --locked
+      - run: cmake -S sdk -B build -DCMAKE_BUILD_TYPE=Release -DXENON_LIVE_DESKTOP_EXAMPLE=ON
+      - run: cmake --build build --config Release
+      - run: |
+          ./target/release/xenon-live &
+          curl -fsS --retry 10 --retry-connrefused --retry-delay 1 http://127.0.0.1:3078/health
+          "$(find build -name test_live -o -name test_live.exe)" http://127.0.0.1:3078 social.test
+
+  # The other platforms' examples: that they compile.
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          cmake -S sdk/examples/android -B build -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-26 \
+            -DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK_LATEST_HOME/build/cmake/android.toolchain.cmake"
+      - run: cmake --build build
+
+  switch:
+    runs-on: ubuntu-latest
+    container: devkitpro/devkita64
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          cmake -S sdk/examples/switch -B build -DCMAKE_TOOLCHAIN_FILE="$DEVKITPRO/cmake/Switch.cmake" \
+            -DXENON_LIVE_URL=https://social.example.com/social -DXENON_LIVE_AUDIENCE=social.example.com
+      - run: cmake --build build
+
+  ios:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          xcrun --sdk iphoneos clang -target arm64-apple-ios15.0 -std=c11 -Wall -Wextra -Werror -I sdk/include \
+            -c sdk/src/xenon_live.c -o xenon_live.o
+      - run: |
+          xcrun --sdk iphoneos swiftc -typecheck -warnings-as-errors -target arm64-apple-ios15.0 \
+            -I sdk/examples/ios sdk/examples/ios/XenonLive.swift
+
+  deploy:
+    runs-on: ubuntu-latest
+    env:
+      XENON_LIVE_AUDIENCE: social.test
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker compose up -d --build --wait --wait-timeout 60
+      - run: curl -fsS http://127.0.0.1:3078/health
+      - run: docker compose logs && docker image ls xenon-live
+        if: always()
+      - run: |
+          docker run --rm -v "$PWD/deploy/Caddyfile.example:/etc/caddy/Caddyfile:ro" caddy:2 \
+            caddy validate --config /etc/caddy/Caddyfile
