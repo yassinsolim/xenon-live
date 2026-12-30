@@ -31,8 +31,8 @@ std::string base64(std::span<const std::uint8_t> data) {
     std::string out;
     for (std::size_t i = 0; i < data.size(); i += 3) {
         const std::size_t left = data.size() - i;
-        const unsigned bits =
-            data[i] << 16 | (left > 1 ? data[i + 1] : 0u) << 8 | (left > 2 ? data[i + 2] : 0u);
+        const std::uint32_t bits = std::uint32_t{data[i]} << 16 | (left > 1 ? std::uint32_t{data[i + 1]} : 0) << 8 |
+                                   (left > 2 ? std::uint32_t{data[i + 2]} : 0);
         out += DIGITS[bits >> 18];
         out += DIGITS[bits >> 12 & 63];
         out += left > 1 ? DIGITS[bits >> 6 & 63] : '=';
