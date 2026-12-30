@@ -1,17 +1,23 @@
-//! What outlives a restart: players, friends, requests, blocks and parties.
-//! Presence and invitations are only ever in memory (`ws.rs`), and nothing
-//! here holds an address, a time of use or any other trace of a player.
+//! What outlives a restart. The players, their keys, friends, requests, blocks
+//! and parties are queried here; the tables of a later feature in that
+//! feature's own module. Presence, invitations and lobbies are only ever in
+//! memory, and nothing in the file holds an address.
 
 use std::path::Path;
 
-use rusqlite::{Connection, OptionalExtension, Row, params};
+use rusqlite::{Connection, OptionalExtension, Row, TransactionBehavior, params};
 
-use crate::models::{PartySession, SESSION_SIZE, SessionInfo, SessionKind, TitleId, User, Xuid};
+use crate::{
+    models::{PartySession, SESSION_SIZE, SessionInfo, SessionKind, TitleId, User, Xuid},
+    now,
+};
 
 type Result<T, E = rusqlite::Error> = std::result::Result<T, E>;
 
-const SCHEMA_VERSION: i64 = 1;
-const SCHEMA: &str = "
+/// What each version adds to the one before it. A file is brought up to date in
+/// one transaction when it is opened; a step that was released never changes.
+const STEPS: [&str; 2] = [V1, V2];
+const V1: &str = "
 CREATE TABLE meta (key TEXT PRIMARY KEY, value BLOB NOT NULL) STRICT, WITHOUT ROWID;
 CREATE TABLE users (
     xuid        INTEGER PRIMARY KEY,
@@ -53,11 +59,108 @@ CREATE TABLE party_members (
 ) STRICT;
 CREATE INDEX party_members_party ON party_members (party);
 ";
+const V2: &str = "
+ALTER TABLE users ADD COLUMN motto TEXT NOT NULL DEFAULT '';
+ALTER TABLE users ADD COLUMN bio TEXT NOT NULL DEFAULT '';
+ALTER TABLE users ADD COLUMN avatar_id INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE users ADD COLUMN zone INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE users ADD COLUMN appearance INTEGER NOT NULL DEFAULT 0;
+-- NULL for a player from before this version: nobody wrote it down.
+ALTER TABLE users ADD COLUMN created_at INTEGER;
+-- The keys that sign in to an account. users.public_key stays the key its XUID
+-- was made from, whether or not that one may still sign in.
+CREATE TABLE user_keys (
+    key_id     INTEGER PRIMARY KEY AUTOINCREMENT,
+    xuid       INTEGER NOT NULL REFERENCES users,
+    public_key BLOB NOT NULL UNIQUE,
+    label      TEXT NOT NULL,
+    added_at   INTEGER
+) STRICT;
+CREATE INDEX user_keys_xuid ON user_keys (xuid);
+INSERT INTO user_keys (xuid, public_key, label) SELECT xuid, public_key, '' FROM users;
+-- Counted as they grow: a rarity is two lookups and not two scans.
+CREATE TABLE titles (title_id INTEGER PRIMARY KEY, players INTEGER NOT NULL) STRICT;
+CREATE TABLE achievement_stats (
+    title_id INTEGER NOT NULL,
+    id       INTEGER NOT NULL,
+    unlocks  INTEGER NOT NULL,
+    PRIMARY KEY (title_id, id)
+) STRICT, WITHOUT ROWID;
+CREATE TABLE user_titles (
+    xuid           INTEGER NOT NULL REFERENCES users,
+    title_id       INTEGER NOT NULL,
+    -- 0 when only ever played while appearing offline.
+    last_played_at INTEGER NOT NULL,
+    PRIMARY KEY (xuid, title_id)
+) STRICT, WITHOUT ROWID;
+CREATE TABLE achievements (
+    xuid        INTEGER NOT NULL REFERENCES users,
+    title_id    INTEGER NOT NULL,
+    id          INTEGER NOT NULL,
+    gamerscore  INTEGER NOT NULL,
+    -- Whether the gamerscore is the client's own word: the title has no manifest.
+    declared    INTEGER NOT NULL,
+    unlocked_at INTEGER NOT NULL,
+    PRIMARY KEY (xuid, title_id, id)
+) STRICT, WITHOUT ROWID;
+CREATE INDEX achievements_title ON achievements (title_id, id);
+CREATE TABLE boards (
+    board    INTEGER PRIMARY KEY,
+    title_id INTEGER NOT NULL,
+    name     TEXT NOT NULL,
+    mode     INTEGER NOT NULL,
+    UNIQUE (title_id, name)
+) STRICT;
+CREATE TABLE scores (
+    board      INTEGER NOT NULL REFERENCES boards,
+    xuid       INTEGER NOT NULL REFERENCES users,
+    -- The score, negated where the highest is best: the best is always the least.
+    place      INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    stats      TEXT,
+    PRIMARY KEY (board, xuid)
+) STRICT, WITHOUT ROWID;
+CREATE INDEX scores_place ON scores (board, place, updated_at, xuid);
+CREATE INDEX scores_xuid ON scores (xuid);
+CREATE TABLE recent_players (
+    xuid     INTEGER NOT NULL REFERENCES users,
+    met      INTEGER NOT NULL REFERENCES users,
+    title_id INTEGER NOT NULL,
+    met_at   INTEGER NOT NULL,
+    PRIMARY KEY (xuid, met)
+) STRICT, WITHOUT ROWID;
+CREATE TABLE messages (
+    seq       INTEGER PRIMARY KEY AUTOINCREMENT,
+    id        TEXT NOT NULL UNIQUE,
+    sender    INTEGER NOT NULL REFERENCES users,
+    recipient INTEGER NOT NULL REFERENCES users,
+    text      TEXT NOT NULL,
+    sent_at   INTEGER NOT NULL,
+    read      INTEGER NOT NULL
+) STRICT;
+CREATE INDEX messages_recipient ON messages (recipient);
+CREATE INDEX messages_sent ON messages (sent_at);
+CREATE TABLE saves (
+    save       INTEGER PRIMARY KEY,
+    xuid       INTEGER NOT NULL REFERENCES users,
+    title_id   INTEGER NOT NULL,
+    slot       TEXT NOT NULL,
+    version    INTEGER NOT NULL,
+    size       INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    nonce      BLOB NOT NULL,
+    sha256     BLOB NOT NULL,
+    -- Last, so that a list of saves does not read through them.
+    data       BLOB NOT NULL,
+    UNIQUE (xuid, title_id, slot)
+) STRICT;
+CREATE INDEX saves_size ON saves (size);
+";
 
-const USER: &str = "users.xuid, users.gamertag, users.friend_code";
+pub const USER: &str = "users.xuid, users.gamertag, users.friend_code";
 
 pub struct Db {
-    conn: Connection,
+    pub(crate) conn: Connection,
 }
 
 /// A party as stored: who is online is the hub's to say.
@@ -89,32 +192,60 @@ pub enum Requested {
     Friends,
 }
 
-fn key(xuid: Xuid) -> i64 {
+pub fn key(xuid: Xuid) -> i64 {
     xuid.0.cast_signed()
 }
 
-fn xuid(row: &Row, column: usize) -> Result<Xuid> {
+pub fn xuid(row: &Row, column: usize) -> Result<Xuid> {
     Ok(Xuid(row.get::<_, i64>(column)?.cast_unsigned()))
 }
 
-fn user(row: &Row) -> Result<User> {
+/// From the columns of [`USER`], which come first.
+pub fn user(row: &Row) -> Result<User> {
     Ok(User { xuid: xuid(row, 0)?, gamertag: row.get(1)?, friend_code: row.get(2)? })
+}
+
+/// The version of a file, 0 for a new one. `user_version` is what v0.1 goes by,
+/// and refuses a newer file for; since v0.2 it is in `meta` as well, because
+/// what `.dump` writes leaves the former out.
+fn version(conn: &Connection) -> Result<i64> {
+    let version = conn.pragma_query_value(None, "user_version", |row| row.get(0))?;
+    if version > 0 || !conn.table_exists(None, "meta")? {
+        return Ok(version);
+    }
+    let kept = "SELECT CAST(CAST(value AS TEXT) AS INTEGER) FROM meta WHERE key = 'schema_version'";
+    Ok(conn.query_row(kept, [], |row| row.get(0)).optional()?.unwrap_or(1))
+}
+
+fn migrate(conn: &mut Connection) -> Result<()> {
+    let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let done = version(&tx)?;
+    // None for a newer release's file: running on it could lose what that release added.
+    let steps = usize::try_from(done).ok().and_then(|done| STEPS.get(done..)).ok_or(rusqlite::Error::InvalidQuery)?;
+    for step in steps {
+        tx.execute_batch(step)?;
+    }
+    if !steps.is_empty() {
+        tx.execute(
+            "INSERT OR REPLACE INTO meta (key, value) VALUES ('schema_version', CAST(?1 AS BLOB))",
+            [STEPS.len().to_string()],
+        )?;
+    }
+    tx.pragma_update(None, "user_version", STEPS.len() as i64)?;
+    tx.commit()
 }
 
 impl Db {
     pub fn open(path: &Path) -> Result<Self> {
-        let conn = Connection::open(path)?;
+        let mut conn = Connection::open(path)?;
         conn.pragma_update(None, "journal_mode", "WAL")?;
         conn.pragma_update(None, "synchronous", "NORMAL")?;
         conn.pragma_update(None, "foreign_keys", true)?;
         conn.pragma_update(None, "busy_timeout", 2000)?;
-        let version: i64 = conn.pragma_query_value(None, "user_version", |row| row.get(0))?;
-        match version {
-            0 => conn.execute_batch(&format!("BEGIN; {SCHEMA} PRAGMA user_version = {SCHEMA_VERSION}; COMMIT;"))?,
-            SCHEMA_VERSION => {}
-            // A newer release's file: running on it could lose what that release added.
-            _ => return Err(rusqlite::Error::InvalidQuery),
-        }
+        // Saves make the WAL large at times; it does not stay so.
+        conn.pragma_update(None, "journal_size_limit", 16 << 20)?;
+        conn.set_prepared_statement_cache_capacity(64);
+        migrate(&mut conn)?;
         Ok(Self { conn })
     }
 
@@ -156,6 +287,7 @@ impl Db {
         self.one("friend_code", code)
     }
 
+    /// The key a player's XUID was made from.
     pub fn public_key(&self, who: Xuid) -> Result<Option<Vec<u8>>> {
         self.conn.query_row("SELECT public_key FROM users WHERE xuid = ?1", [key(who)], |row| row.get(0)).optional()
     }
@@ -164,13 +296,17 @@ impl Db {
         self.conn.query_row("SELECT count(*) FROM users", [], |row| row.get::<_, i64>(0)).map(i64::cast_unsigned)
     }
 
-    pub fn add_user(&self, user: &User, public_key: &[u8]) -> Result<()> {
-        self.conn
-            .execute(
-                "INSERT INTO users (xuid, public_key, friend_code, gamertag) VALUES (?1, ?2, ?3, ?4)",
-                params![key(user.xuid), public_key, user.friend_code, user.gamertag],
-            )
-            .map(drop)
+    pub fn add_user(&mut self, user: &User, public_key: &[u8]) -> Result<()> {
+        let tx = self.conn.transaction()?;
+        tx.execute(
+            "INSERT INTO users (xuid, public_key, friend_code, gamertag, created_at) VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![key(user.xuid), public_key, user.friend_code, user.gamertag, now()],
+        )?;
+        tx.execute(
+            "INSERT INTO user_keys (xuid, public_key, label, added_at) VALUES (?1, ?2, '', ?3)",
+            params![key(user.xuid), public_key, now()],
+        )?;
+        tx.commit()
     }
 
     pub fn set_gamertag(&self, who: Xuid, gamertag: &str) -> Result<()> {
@@ -206,6 +342,11 @@ impl Db {
 
     pub fn has_blocked(&self, who: Xuid, other: Xuid) -> Result<bool> {
         self.exists("blocks", "xuid", "blocked", who, other)
+    }
+
+    /// Whether either has blocked the other.
+    pub fn apart(&self, a: Xuid, b: Xuid) -> Result<bool> {
+        Ok(self.has_blocked(a, b)? || self.has_blocked(b, a)?)
     }
 
     pub fn has_request(&self, sender: Xuid, recipient: Xuid) -> Result<bool> {
@@ -258,6 +399,7 @@ impl Db {
     pub fn block(&mut self, who: Xuid, other: Xuid) -> Result<bool> {
         let known = self.unfriend(who, other)? | self.decline(who, other)?;
         self.conn.execute("INSERT OR IGNORE INTO blocks (xuid, blocked) VALUES (?1, ?2)", [key(who), key(other)])?;
+        self.conn.execute("DELETE FROM messages WHERE recipient = ?1 AND sender = ?2", [key(who), key(other)])?;
         Ok(known)
     }
 

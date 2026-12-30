@@ -20,12 +20,12 @@ use tokio::{
 
 use crate::{
     ApiError, App, Core,
-    auth::Caller,
+    auth::Device,
     db::Party,
     limit::Bucket,
     models::{
-        FriendsView, FromClient, InviteTo, InviteView, LeftReason, PartyEvent, PartyView, Player, Presence, Push, User,
-        Xuid,
+        Appearance, FriendsView, FromClient, InviteTo, InviteView, LeftReason, PartyEvent, PartyView, Player, Presence,
+        Push, Status, User, Xuid,
     },
 };
 
@@ -42,6 +42,8 @@ const SEND_TIMEOUT: Duration = Duration::from_secs(10);
 
 struct Socket {
     id: u64,
+    /// The key of the device it is from.
+    key: i64,
     /// None once cut off: its task ends when it sees the queue closed.
     queue: Option<mpsc::Sender<Utf8Bytes>>,
     /// With its place in the order of all updates: the newest is the player's.
@@ -55,30 +57,53 @@ struct Invite {
     expires: Instant,
 }
 
+/// What of a player's profile is shown wherever they are.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Look {
+    pub avatar_id: u8,
+    pub appearance: Appearance,
+}
+
 pub struct Hub {
     sockets: HashMap<Xuid, Vec<Socket>>,
     invites: HashMap<Xuid, Vec<Invite>>,
     /// When a player who may have a place in a party was last here.
     away: HashMap<Xuid, Instant>,
+    /// Of every player who has changed theirs.
+    looks: HashMap<Xuid, Look>,
     started: Instant,
     invite_ttl: Duration,
     order: u64,
 }
 
 impl Hub {
-    pub fn new(invite_ttl: Duration) -> Self {
+    pub fn new(invite_ttl: Duration, looks: HashMap<Xuid, Look>) -> Self {
         Self {
             sockets: HashMap::new(),
             invites: HashMap::new(),
             away: HashMap::new(),
+            looks,
             started: Instant::now(),
             invite_ttl,
             order: 0,
         }
     }
 
+    /// As others may know it.
     pub fn is_online(&self, who: Xuid) -> bool {
-        self.sockets.contains_key(&who)
+        self.sockets.contains_key(&who) && !self.hides(who)
+    }
+
+    pub fn look(&self, who: Xuid) -> Look {
+        self.looks.get(&who).copied().unwrap_or_default()
+    }
+
+    pub fn set_look(&mut self, who: Xuid, look: Look) {
+        self.looks.insert(who, look);
+    }
+
+    pub fn hides(&self, who: Xuid) -> bool {
+        self.look(who).appearance == Appearance::AppearOffline
     }
 
     pub fn online(&self) -> usize {
@@ -99,7 +124,30 @@ impl Hub {
     }
 
     pub fn player(&self, user: User) -> Player {
-        Player { online: self.sockets.contains_key(&user.xuid), presence: self.presence(user.xuid).cloned(), user }
+        let look = self.look(user.xuid);
+        let status = match look.appearance {
+            _ if !self.sockets.contains_key(&user.xuid) => Status::Offline,
+            Appearance::Online => Status::Online,
+            Appearance::Away => Status::Away,
+            Appearance::Busy => Status::Busy,
+            Appearance::AppearOffline => Status::Offline,
+        };
+        let online = status != Status::Offline;
+        let presence = if online { self.presence(user.xuid).cloned() } else { None };
+        Player { online, status, avatar_id: look.avatar_id, presence, user }
+    }
+
+    /// A player as one sees them who is not told what they are doing.
+    pub fn stranger(&self, user: User) -> Player {
+        let avatar_id = self.look(user.xuid).avatar_id;
+        Player { online: false, status: Status::Offline, avatar_id, presence: None, user }
+    }
+
+    /// Cuts off a device that is no longer the player's.
+    pub fn cut(&mut self, who: Xuid, key: i64) {
+        for socket in self.sockets.get_mut(&who).into_iter().flatten().filter(|socket| socket.key == key) {
+            socket.queue = None;
+        }
     }
 
     pub fn party(&self, party: &Party) -> PartyView {
@@ -244,6 +292,12 @@ impl Core {
         Ok(())
     }
 
+    /// Announces what a player does. One who appears offline does nothing that
+    /// others could notice, not even going offline again.
+    fn moved(&mut self, who: Xuid) -> Result<(), ApiError> {
+        if self.hub.hides(who) { Ok(()) } else { self.announce(who) }
+    }
+
     /// Takes a player out of their party and tells everyone. False when they were in none.
     pub fn leave(&mut self, who: Xuid, reason: LeftReason) -> Result<bool, ApiError> {
         let Some(left) = self.db.remove_member(who)? else { return Ok(false) };
@@ -256,7 +310,9 @@ impl Core {
         Ok(true)
     }
 
-    fn connect(&mut self, who: Xuid) -> Result<(u64, mpsc::Receiver<Utf8Bytes>), ApiError> {
+    fn connect(&mut self, who: Xuid, key: i64) -> Result<(u64, mpsc::Receiver<Utf8Bytes>), ApiError> {
+        // The device may have been revoked while the connection was being made.
+        self.db.live_key(who, Some(key))?.ok_or_else(ApiError::unauthorized)?;
         let me = self.db.user(who)?.ok_or_else(ApiError::unauthorized)?;
         let friends = self.friends_view(who)?;
         let party = self.db.party_of(who)?;
@@ -270,14 +326,14 @@ impl Core {
         {
             oldest.queue = None;
         }
-        sockets.push(Socket { id, queue: Some(queue.clone()), presence: None });
+        sockets.push(Socket { id, key, queue: Some(queue.clone()), presence: None });
         self.hub.away.remove(&who);
         // First in the queue, so that every later push is about this state.
         let party = party.map(|party| self.hub.party(&party));
         let hello = Push::Hello { me, friends, party, invites: self.hub.invites(who) };
         _ = queue.try_send(Hub::text(&hello));
         if first {
-            _ = self.announce(who);
+            _ = self.moved(who);
         }
         Ok((id, waiting))
     }
@@ -289,9 +345,10 @@ impl Core {
         if sockets.is_empty() {
             self.hub.sockets.remove(&who);
             self.hub.seen(who);
-            self.announce(who)
+            self.lobbies.close_of(who);
+            self.moved(who)
         } else if self.hub.presence(who) != before.as_ref() {
-            self.announce(who)
+            self.moved(who)
         } else {
             Ok(())
         }
@@ -302,13 +359,19 @@ impl Core {
         let order = self.hub.next();
         let socket = self.hub.sockets.get_mut(&who).and_then(|all| all.iter_mut().find(|s| s.id == id));
         let Some(socket) = socket else { return Ok(()) };
+        let title = presence.title_id;
         socket.presence = Some((order, presence));
-        if self.hub.presence(who) == before.as_ref() { Ok(()) } else { self.announce(who) }
+        // One who has played too many titles for another is still seen in it.
+        self.played(who, title)?;
+        if self.hub.presence(who) == before.as_ref() { Ok(()) } else { self.moved(who) }
     }
 
-    /// Drops invitations that are over and players who have been gone from
-    /// their party for `grace`.
+    /// Drops invitations, lobbies, pairing codes and messages that are over, and
+    /// players who have been gone from their party for `grace`.
     pub fn sweep(&mut self, grace: Duration) -> Result<(), ApiError> {
+        self.lobbies.sweep();
+        self.links.sweep();
+        self.db.drop_old_messages()?;
         let now = Instant::now();
         self.hub.invites.retain(|_, kept| {
             kept.retain(|invite| invite.expires > now);
@@ -328,7 +391,7 @@ impl Core {
 
 pub async fn upgrade(
     State(app): State<Arc<App>>,
-    Caller(who): Caller,
+    device: Device,
     socket: WebSocketUpgrade,
 ) -> Result<Response, ApiError> {
     if app.core().hub.sockets.values().map(Vec::len).sum::<usize>() >= app.config.max_sockets {
@@ -340,11 +403,11 @@ pub async fn upgrade(
         // 128 KiB each by default, which every idle player would hold on to.
         .read_buffer_size(MESSAGE_MAX)
         .write_buffer_size(MESSAGE_MAX)
-        .on_upgrade(move |socket| serve(app, who, socket)))
+        .on_upgrade(move |socket| serve(app, device, socket)))
 }
 
-async fn serve(app: Arc<App>, who: Xuid, mut socket: WebSocket) {
-    let connected = app.core().connect(who);
+async fn serve(app: Arc<App>, Device { who, key }: Device, mut socket: WebSocket) {
+    let connected = app.core().connect(who, key);
     let Ok((id, mut waiting)) = connected else { return };
     let rate = app.config.socket_rate;
     let mut allowance = Bucket::full(rate);
@@ -407,7 +470,7 @@ mod tests {
 
     #[test]
     fn a_player_keeps_the_newest_invitations_and_one_of_each_sender() {
-        let mut hub = Hub::new(Duration::from_secs(60));
+        let mut hub = Hub::new(Duration::from_secs(60), HashMap::new());
         let me = user(1).xuid;
         let party = |n: u64| InviteTo::Party { party_id: format!("p{n}") };
         for n in 0..INVITES_PER_USER as u64 + 5 {
@@ -424,10 +487,10 @@ mod tests {
 
     #[test]
     fn a_client_that_does_not_read_is_cut_off() {
-        let mut hub = Hub::new(Duration::from_secs(60));
+        let mut hub = Hub::new(Duration::from_secs(60), HashMap::new());
         let me = user(1).xuid;
         let (queue, mut waiting) = mpsc::channel(2);
-        hub.sockets.insert(me, vec![Socket { id: 1, queue: Some(queue), presence: None }]);
+        hub.sockets.insert(me, vec![Socket { id: 1, key: 1, queue: Some(queue), presence: None }]);
         for _ in 0..3 {
             hub.send(me, &Push::FriendRemoved { xuid: user(2).xuid });
         }
@@ -437,7 +500,7 @@ mod tests {
 
     #[test]
     fn the_newest_presence_is_the_players() {
-        let mut hub = Hub::new(Duration::from_secs(60));
+        let mut hub = Hub::new(Duration::from_secs(60), HashMap::new());
         let me = user(1);
         let playing = |title: u32| Presence {
             title_id: TitleId(title),
@@ -447,7 +510,7 @@ mod tests {
             joinable: false,
             xsession_info: None,
         };
-        let socket = |id, order, title| Socket { id, queue: None, presence: Some((order, playing(title))) };
+        let socket = |id, order, title| Socket { id, key: 1, queue: None, presence: Some((order, playing(title))) };
         hub.sockets.insert(me.xuid, vec![socket(1, 9, 0xA), socket(2, 5, 0xB)]);
         assert_eq!(hub.player(me).presence, Some(playing(0xA)));
     }

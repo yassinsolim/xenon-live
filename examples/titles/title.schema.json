@@ -1,0 +1,54 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "xenon-live title manifest",
+  "description": "One title a xenon-live server knows by name: <title_id>.json in XENON_LIVE_TITLES_DIR.",
+  "type": "object",
+  "required": ["title_id", "title_name"],
+  "additionalProperties": false,
+  "properties": {
+    "$schema": { "type": "string" },
+    "title_id": {
+      "description": "The Xbox 360 title ID, 8 lower-case hexadecimal digits. The file has the same name.",
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}$",
+      "not": { "const": "00000000" }
+    },
+    "title_name": { "type": "string", "minLength": 1, "maxLength": 64 },
+    "achievements": {
+      "description": "At most 5000 G together.",
+      "type": "array",
+      "maxItems": 512,
+      "items": {
+        "type": "object",
+        "required": ["id", "name", "gamerscore"],
+        "additionalProperties": false,
+        "properties": {
+          "id": { "description": "Unique within the title.", "type": "integer", "minimum": 0, "maximum": 65535 },
+          "name": { "type": "string", "minLength": 1, "maxLength": 64 },
+          "description": { "type": "string", "maxLength": 256 },
+          "gamerscore": { "type": "integer", "minimum": 0, "maximum": 1000 },
+          "secret": {
+            "description": "Name and description are only shown to players who have unlocked it.",
+            "type": "boolean",
+            "default": false
+          }
+        }
+      }
+    },
+    "leaderboards": {
+      "description": "When there are any, scores for others are refused. Without any, a leaderboard is made by its first score.",
+      "type": "array",
+      "maxItems": 256,
+      "items": {
+        "type": "object",
+        "required": ["id", "name"],
+        "additionalProperties": false,
+        "properties": {
+          "id": { "type": "string", "pattern": "^[a-z0-9_.-]{1,32}$" },
+          "name": { "type": "string", "minLength": 1, "maxLength": 64 },
+          "mode": { "enum": ["best_high", "best_low", "replace", "increment"], "default": "best_high" }
+        }
+      }
+    }
+  }
+}
