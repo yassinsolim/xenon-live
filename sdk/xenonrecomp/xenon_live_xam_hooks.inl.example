@@ -1,0 +1,78 @@
+// Copy this into one source file of the port, after ppc_recomp_shared.h and
+// xenon_live_xam.hpp, and delete the functions the game does not import or the
+// port already has. `bridge` is made when the port has its guest memory and its
+// xenon_live::Client, before the game starts.
+//
+// The arguments are those of the title's calls. A game may import a function
+// under another name or through a static library: look at how it is called, and
+// check the registers against that before trusting this table.
+
+extern std::unique_ptr<xenon_live::XamBridge> bridge;
+
+PPC_FUNC(__imp__XamUserGetXUID) {
+    ctx.r3.u64 = bridge->XamUserGetXUID(ctx.r3.u32, ctx.r4.u32, ctx.r5.u32);
+}
+
+PPC_FUNC(__imp__XamUserGetName) {
+    ctx.r3.u64 = bridge->XamUserGetName(ctx.r3.u32, ctx.r4.u32, ctx.r5.u32);
+}
+
+PPC_FUNC(__imp__XUserWriteAchievements) {
+    ctx.r3.u64 = bridge->XUserWriteAchievements(ctx.r3.u32, ctx.r4.u32, ctx.r5.u32);
+}
+
+PPC_FUNC(__imp__XamUserCreateAchievementEnumerator) {
+    ctx.r3.u64 = bridge->XUserCreateAchievementEnumerator(ctx.r3.u32, ctx.r4.u32, ctx.r5.u64, ctx.r6.u32, ctx.r7.u32,
+                                                          ctx.r8.u32, ctx.r9.u32, ctx.r10.u32);
+}
+
+// Also for save games and content: give those to what the port has for them.
+PPC_FUNC(__imp__XamEnumerate) {
+    if (bridge->owns(ctx.r3.u32)) {
+        ctx.r3.u64 = bridge->XamEnumerate(ctx.r3.u32, ctx.r4.u32, ctx.r5.u32, ctx.r6.u32, ctx.r7.u32, ctx.r8.u32);
+        return;
+    }
+    port_XamEnumerate(ctx, base);
+}
+
+// In the port's NtClose: `if (bridge->CloseHandle(handle)) return 0;`
+
+PPC_FUNC(XUserReadStats) {
+    ctx.r3.u64 = bridge->XUserReadStats(ctx.r3.u32, ctx.r4.u32, ctx.r5.u32, ctx.r6.u32, ctx.r7.u32, ctx.r8.u32,
+                                        ctx.r9.u32, ctx.r10.u32);
+}
+
+PPC_FUNC(XSessionWriteStats) {
+    ctx.r3.u64 = bridge->XSessionWriteStats(ctx.r3.u32, ctx.r4.u64, ctx.r5.u32, ctx.r6.u32, ctx.r7.u32);
+}
+
+PPC_FUNC(XSessionSearchEx) {
+    const uint32_t r1 = ctx.r1.u32;
+    ctx.r3.u64 = bridge->XSessionSearchEx(ctx.r3.u32, ctx.r4.u32, ctx.r5.u32, ctx.r6.u32, ctx.r7.u32, ctx.r8.u32,
+                                          ctx.r9.u32, ctx.r10.u32, bridge->stack_argument(r1, 8),
+                                          bridge->stack_argument(r1, 9), bridge->stack_argument(r1, 10));
+}
+
+PPC_FUNC(XInviteSend) {
+    ctx.r3.u64 = bridge->XInviteSend(ctx.r3.u32, ctx.r4.u32, ctx.r5.u32, ctx.r6.u32, ctx.r7.u32);
+}
+
+PPC_FUNC(__imp__XamShowFriendsUI) {
+    ctx.r3.u64 = bridge->XamShowFriendsUI(ctx.r3.u32);
+}
+
+PPC_FUNC(__imp__XamShowGamerCardUIForXUID) {
+    ctx.r3.u64 = bridge->XamShowGamerCardUI(ctx.r3.u32, ctx.r4.u64);
+}
+
+PPC_FUNC(__imp__XamShowAchievementsUI) {
+    ctx.r3.u64 = bridge->XamShowAchievementsUI(ctx.r3.u32, ctx.r4.u32);
+}
+
+PPC_FUNC(__imp__XamShowPartyUI) {
+    ctx.r3.u64 = bridge->XamShowPartyUI(ctx.r3.u32);
+}
+
+PPC_FUNC(__imp__XamShowPlayersUI) {
+    ctx.r3.u64 = bridge->XamShowPlayersUI(ctx.r3.u32);
+}
