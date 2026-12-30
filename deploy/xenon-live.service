@@ -1,5 +1,5 @@
 [Unit]
-Description=xenon-live, Xbox Live-style friends, presence, invitations and parties server
+Description=xenon-live, self-hosted Xbox Live-style server
 After=network.target
 StartLimitIntervalSec=0
 
@@ -14,6 +14,11 @@ Group=xenon-live
 Environment=XENON_LIVE_LISTEN=127.0.0.1:3078
 Environment=XENON_LIVE_DB=/var/lib/xenon-live/xenon-live.db
 Environment=XENON_LIVE_AUDIENCE=social.example.com
+# Optional, see the README:
+#Environment=XENON_LIVE_PUBLIC_WEB=1
+#Environment=XENON_LIVE_TITLES_DIR=/etc/xenon-live/titles
+#Environment=XENON_LIVE_SAVES_ENABLED=0
+#Environment=XENON_LIVE_SAVES_TOTAL_MB=4096
 ExecStart=/usr/local/bin/xenon-live
 Restart=on-failure
 RestartSec=2
@@ -51,7 +56,7 @@ SystemCallArchitectures=native
 SystemCallFilter=@system-service
 SystemCallErrorNumber=EPERM
 LimitNOFILE=8192
-MemoryMax=128M
+MemoryMax=256M
 TasksMax=16
 
 [Install]

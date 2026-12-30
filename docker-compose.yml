@@ -1,0 +1,32 @@
+# XENON_LIVE_AUDIENCE=social.example.com docker compose up -d
+#
+# Then a reverse proxy with TLS in front, such as deploy/Caddyfile.example.
+services:
+  xenon-live:
+    build: .
+    image: xenon-live
+    restart: unless-stopped
+    # Only for the proxy on this host. Never publish it on 0.0.0.0.
+    ports:
+      - "127.0.0.1:3078:3078"
+    environment:
+      XENON_LIVE_AUDIENCE: ${XENON_LIVE_AUDIENCE:?set it to the public host name}
+      XENON_LIVE_PUBLIC_WEB: ${XENON_LIVE_PUBLIC_WEB:-0}
+      XENON_LIVE_SAVES_ENABLED: ${XENON_LIVE_SAVES_ENABLED:-1}
+      XENON_LIVE_SAVES_TOTAL_MB: ${XENON_LIVE_SAVES_TOTAL_MB:-4096}
+      # XENON_LIVE_TITLES_DIR: /titles
+    volumes:
+      - data:/data
+      # - ./titles:/titles:ro
+    read_only: true
+    tmpfs: /tmp
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 256m
+    # What it prints has no addresses in it, but it need not grow for ever either.
+    logging:
+      driver: json-file
+      options: { max-size: 1m, max-file: "2" }
+
+volumes:
+  data:
