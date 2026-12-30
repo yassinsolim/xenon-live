@@ -350,6 +350,14 @@ async fn a_leaderboard_is_read_from_where_a_player_stands() {
     assert_eq!(ranks(&me.good(&server, &board).await), [1, 2, 2, 5, 6]);
     assert_eq!(ranks(&players[3].good(&server, &board).await), [1, 2, 2, 4, 6]);
 
+    // Players by name have their places in the whole list; one named twice is there once.
+    let xuids = [&me.xuid, &players[2].xuid, &players[3].xuid, &outsider.xuid, &me.xuid].map(String::as_str).join(",");
+    let named = me.good(&server, &format!("{board}?scope=players&xuids={xuids}")).await;
+    assert_eq!(ranks(&named), [2, 5]);
+    for bad in ["", "&xuids=", "&xuids=nobody"] {
+        assert_eq!(refused(me.get(&server, &format!("{board}?scope=players{bad}")).await), no(400, "bad_batch"));
+    }
+
     // A manifest's list is all there is.
     let unlisted = format!("/v1/leaderboards/{EXAMPLE}/made.up");
     assert_eq!(refused(me.post(&server, &unlisted, json!({ "score": 1 })).await), no(404, "not_found"));

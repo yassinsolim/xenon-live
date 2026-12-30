@@ -25,6 +25,7 @@ use crate::{
 const SCORE_MAX: i64 = (1 << 53) - 1;
 const STATS_MAX: usize = 512;
 const PAGE_MAX: u32 = 100;
+const PLAYERS_MAX: usize = 32;
 /// The leaderboards of a title that has no manifest.
 const BOARDS_MAX: i64 = 256;
 /// The leaderboards one player is on.
@@ -181,6 +182,16 @@ impl Db {
             .query_map(named_params! { ":board": board.id, ":who": key(who) }, listed)?
             .collect()
     }
+
+    fn listing(&self, board: Board, who: Xuid) -> DbResult<Option<Listed>> {
+        self.conn
+            .prepare_cached(&format!(
+                "SELECT {USER}, s.place, s.updated_at, s.stats FROM scores s JOIN users ON users.xuid = s.xuid
+                 WHERE s.board = ?1 AND s.xuid = ?2"
+            ))?
+            .query_row(params![board.id, key(who)], listed)
+            .optional()
+    }
 }
 
 /// Gives each of a run of rows its rank; the first's is `rank`, and `offset`
@@ -320,6 +331,8 @@ enum Scope {
     Friends,
     /// The page of the global list with the player in its middle.
     Around,
+    /// The players `xuids` names, with their global ranks.
+    Players,
 }
 
 #[derive(Debug, Deserialize)]
@@ -329,6 +342,15 @@ pub struct PageQuery {
     limit: Option<u32>,
     #[serde(default)]
     offset: u32,
+    xuids: Option<String>,
+}
+
+/// The players of `scope=players`, separated by commas.
+fn asked(xuids: Option<&str>) -> Result<Vec<Xuid>, ApiError> {
+    let xuids: Option<Vec<Xuid>> = xuids.unwrap_or_default().split(',').map(Xuid::parse).collect();
+    xuids
+        .filter(|xuids| xuids.len() <= PLAYERS_MAX)
+        .ok_or_else(|| ApiError::bad("bad_batch", "xuids is 1 to 32 XUIDs separated by commas"))
 }
 
 #[derive(Serialize)]
@@ -343,6 +365,12 @@ pub struct BoardView {
     entries: Vec<Ranked>,
 }
 
+impl BoardView {
+    fn has(&self, who: Xuid) -> bool {
+        self.entries.iter().any(|row| row.user.xuid == who)
+    }
+}
+
 pub async fn read(
     State(app): State<Arc<App>>,
     Caller(who): Caller,
@@ -352,6 +380,7 @@ pub async fn read(
     let titles = &app.config.titles;
     let (title_id, fixed) = named(titles, &title, &board_id)?;
     let limit = query.limit.unwrap_or(25).clamp(1, PAGE_MAX);
+    let players = if query.scope == Scope::Players { asked(query.xuids.as_deref())? } else { Vec::new() };
     let mut view = BoardView {
         title_id,
         title_name: titles.name(title_id),
@@ -379,6 +408,17 @@ pub async fn read(
     view.total_entries = core.db.total(board)?;
     if let Some(mine) = &mine {
         view.my_rank = Some(core.db.rank(board, mine.place)?);
+    }
+    if query.scope == Scope::Players {
+        for player in players {
+            let Some(row) = core.db.listing(board, player)?.filter(|row| !view.has(row.user.xuid)) else { continue };
+            if !core.db.apart(who, player)? {
+                let rank = core.db.rank(board, row.place)?;
+                view.entries.extend(ranked(&core, board.mode, vec![row], rank, 0));
+            }
+        }
+        view.entries.sort_by_key(|row| row.rank);
+        return Ok(Json(view));
     }
     let offset = match (query.scope, &mine) {
         (Scope::Around, None) => return Ok(Json(view)),
