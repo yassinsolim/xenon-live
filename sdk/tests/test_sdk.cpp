@@ -402,9 +402,13 @@ void unlocks_survive_being_offline_and_a_restart() {
     const std::uint64_t unlocked_at = fake.now / 1000;
     fake.now += 86400000;
     fake.sign_in();
+    CHECK(fake.requests.empty()); // the toasts come over the WebSocket, which is not open yet
+    xl_ws_closed(fake.client, 0); // it does without
     fake.answer(503, REFUSED);
     EQUAL(xl_unlocks_waiting(fake.client), 40u);
     fake.wait(1300);
+    CHECK(fake.requests.empty());
+    fake.frame(R"({"type":"hello"})");
     const Request sent = fake.answer(200, R"({"results":[],"gamerscore":0})");
     EQUAL(sent.url, std::string("https://example.org/social/v1/achievements/unlock"));
     std::size_t at = 0, count = 0;

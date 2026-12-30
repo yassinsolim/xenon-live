@@ -1,3 +1,8 @@
+/* clock_gettime, also in a strict C11: neither Android before 10 nor the Switch has C11's timespec_get. */
+#if !defined(_WIN32) && !defined(_POSIX_C_SOURCE)
+#define _POSIX_C_SOURCE 200809L
+#endif
+
 #include "xenon_live.h"
 
 #include <stdlib.h>
@@ -864,7 +869,11 @@ static uint64_t now_ms(const xl_client *client) {
         return client->transport.now_ms(client->transport.user);
     }
     struct timespec now;
+#ifdef _WIN32
     timespec_get(&now, TIME_UTC);
+#else
+    clock_gettime(CLOCK_REALTIME, &now);
+#endif
     return (uint64_t)now.tv_sec * 1000 + (uint64_t)now.tv_nsec / 1000000;
 }
 
@@ -1225,8 +1234,14 @@ static void load_unlocks(xl_client *client) {
     client->unlock_count = count;
 }
 
+/* The server tells a toast's name and gamerscore over the WebSocket: while one is on its way, the unlocks wait for it. */
+static bool socket_expected(const xl_client *client) {
+    return client->socket == SOCKET_OPENING ||
+           (client->transport.ws_open != NULL && client->socket == SOCKET_CLOSED && retry_due(client, &client->reconnect));
+}
+
 static void deliver_unlocks(xl_client *client) {
-    if (client->token[0] == 0 || client->unlocks_sent != 0 || client->unlock_count == 0 ||
+    if (client->token[0] == 0 || client->unlocks_sent != 0 || client->unlock_count == 0 || socket_expected(client) ||
         !retry_due(client, &client->deliver)) {
         return;
     }
@@ -1446,6 +1461,7 @@ void xl_ws_closed(xl_client *client, int http_status) {
     if (was_open) {
         emit(client, XL_EVENT_DISCONNECTED, NOTHING);
     }
+    deliver_unlocks(client);
 }
 
 static void send_presence(xl_client *client) {
@@ -1488,6 +1504,9 @@ void xl_ws_message(xl_client *client, const char *frame, size_t size) {
         send_presence(client);
     }
     emit(client, type, json);
+    if (type == XL_EVENT_CONNECTED) {
+        deliver_unlocks(client);
+    }
 }
 
 xl_result xl_set_presence(xl_client *client, const xl_presence *presence) {
