@@ -19,6 +19,8 @@ use tokio_tungstenite::{
 };
 use xenon_live::{App, Config, auth, limit::Rate, models::Xuid, random, router};
 
+#[path = "integration/profile.rs"]
+mod profile;
 #[path = "integration/v02.rs"]
 mod v02;
 
