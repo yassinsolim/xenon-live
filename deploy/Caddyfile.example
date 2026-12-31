@@ -13,8 +13,10 @@
 		protocols h1 h2
 		timeouts {
 			read_header 10s
-			read_body 10s
-			write 30s
+			# Long enough for a cloud save from a phone. 10s without them
+			# (XENON_LIVE_SAVES_ENABLED=0).
+			read_body 60s
+			write 60s
 			idle 2m
 		}
 	}
@@ -24,9 +26,18 @@
 }
 
 social.example.com {
+	# The links of the web pages (XENON_LIVE_PUBLIC_WEB=1) need the slash.
+	redir /social /social/
+
 	# handle_path strips /social so /social/v1/me -> /v1/me and /social/ws -> /ws.
 	handle_path /social/* {
-		request_body {
+		# A save of 2 MiB is 2.8 MB as Base64. Everything else is small.
+		@saves path /v1/saves/*
+		request_body @saves {
+			max_size 3MB
+		}
+		@rest not path /v1/saves/*
+		request_body @rest {
 			max_size 8KB
 		}
 		reverse_proxy 127.0.0.1:3078

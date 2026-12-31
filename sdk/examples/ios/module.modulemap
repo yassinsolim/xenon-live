@@ -1,0 +1,5 @@
+// Makes the C header a module for Swift: add this folder to SWIFT_INCLUDE_PATHS, and sdk/src/xenon_live.c to the target.
+module CXenonLive {
+    header "../../include/xenon_live.h"
+    export *
+}

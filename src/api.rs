@@ -32,10 +32,10 @@ const INCOMING_MAX: usize = 100;
 /// The recipients one invitation may name.
 const INVITE_MAX: usize = 32;
 
-type Answer<T, E = ApiError> = Result<Json<T>, E>;
+pub type Answer<T, E = ApiError> = Result<Json<T>, E>;
 
 /// A JSON body, refused in the API's own form.
-pub struct Body<T>(T);
+pub struct Body<T>(pub T);
 
 impl<T: DeserializeOwned, S: Send + Sync> FromRequest<S> for Body<T> {
     type Rejection = ApiError;
@@ -48,10 +48,24 @@ impl<T: DeserializeOwned, S: Send + Sync> FromRequest<S> for Body<T> {
     }
 }
 
+/// A query string, refused in the API's own form.
+pub struct Params<T>(pub T);
+
+impl<T: DeserializeOwned, S: Send + Sync> FromRequestParts<S> for Params<T> {
+    type Rejection = ApiError;
+
+    async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self, ApiError> {
+        match Query::from_request_parts(parts, state).await {
+            Ok(Query(query)) => Ok(Self(query)),
+            Err(error) => Err(ApiError::bad("bad_request", error.body_text())),
+        }
+    }
+}
+
 /// The client's address, for rate limits only. The server listens on loopback
 /// behind a reverse proxy (such as Caddy) that overwrites `X-Forwarded-For`
 /// with the peer address it sees.
-pub struct Client(IpAddr);
+pub struct Client(pub IpAddr);
 
 impl<S: Send + Sync> FromRequestParts<S> for Client {
     type Rejection = std::convert::Infallible;
@@ -89,38 +103,58 @@ pub struct SignedIn {
     me: User,
 }
 
+impl SignedIn {
+    /// `linked` is the ID of the key, when it is not the one the account was made with.
+    pub fn new(app: &App, me: User, linked: Option<i64>, new: bool) -> Self {
+        Self { token: app.tokens.issue(me.xuid, linked), expires_in_s: app.tokens.ttl.as_secs(), new, me }
+    }
+}
+
+pub fn bad_signature() -> ApiError {
+    ApiError::new(StatusCode::UNAUTHORIZED, "bad_signature", "the nonce or its signature is not good")
+}
+
+pub fn parse_key(text: &str) -> Result<PublicKey, ApiError> {
+    PublicKey::parse(text)
+        .ok_or_else(|| ApiError::bad("bad_key", "public_key is a P-256 point in SEC1 form, in hexadecimal"))
+}
+
 pub async fn verify(
     State(app): State<Arc<App>>,
     Client(address): Client,
     Body(request): Body<VerifyRequest>,
 ) -> Answer<SignedIn> {
     app.limits.auth.take(address)?;
-    let refused = || ApiError::new(StatusCode::UNAUTHORIZED, "bad_signature", "the nonce or its signature is not good");
     // The nonce is used up whatever comes of it.
     if !app.challenges().take(&request.nonce) {
-        return Err(refused());
+        return Err(bad_signature());
     }
-    let key = PublicKey::parse(&request.public_key)
-        .ok_or_else(|| ApiError::bad("bad_key", "public_key is a P-256 point in SEC1 form, in hexadecimal"))?;
+    let key = parse_key(&request.public_key)?;
     let xuid = key.xuid();
     let message = auth::message(&app.config.audience, &request.nonce, xuid);
     if !key.verify(message.as_bytes(), &request.signature) {
-        return Err(refused());
+        return Err(bad_signature());
     }
-    let core = app.core();
-    let (me, new) = match core.db.public_key(xuid)? {
-        Some(known) if known == key.bytes => (core.db.user(xuid)?.ok_or_else(ApiError::unauthorized)?, false),
+    let mut core = app.core();
+    if let Some((owner, linked)) = core.db.key_owner(&key.bytes)? {
+        return Ok(Json(SignedIn::new(&app, known(&core, owner)?, linked, false)));
+    }
+    match core.db.public_key(xuid)? {
+        // The account was made with it, and it was taken off the account since.
+        Some(first) if first == key.bytes => {
+            Err(ApiError::forbidden("device_revoked", "this device was removed from its account"))
+        }
         // An XUID is 48 bits of the hash: another key can be made to match it, given enough work.
-        Some(_) => return Err(ApiError::conflict("xuid_taken", "another key has this XUID")),
+        Some(_) => Err(ApiError::conflict("xuid_taken", "another key has this XUID")),
         None => {
             app.limits.register.take(address)?;
-            (register(&core, &key, app.config.max_users)?, true)
+            let me = register(&mut core, &key, app.config.max_users)?;
+            Ok(Json(SignedIn::new(&app, me, None, true)))
         }
-    };
-    Ok(Json(SignedIn { token: app.tokens.issue(xuid), expires_in_s: app.tokens.ttl.as_secs(), new, me }))
+    }
 }
 
-fn register(core: &Core, key: &PublicKey, max_users: u64) -> Result<User, ApiError> {
+fn register(core: &mut Core, key: &PublicKey, max_users: u64) -> Result<User, ApiError> {
     if core.db.users()? >= max_users {
         return Err(ApiError::busy());
     }
@@ -165,7 +199,7 @@ pub async fn set_profile(
     me_view(&core, who)
 }
 
-fn by_code(core: &Core, typed: &str) -> Result<User, ApiError> {
+pub fn by_code(core: &Core, typed: &str) -> Result<User, ApiError> {
     let code = auth::normal_code(typed)
         .ok_or_else(|| ApiError::bad("bad_code", "a friend code is 8 letters and digits, as XXXX-YYYY"))?;
     core.db.user_by_code(&code)?.ok_or_else(|| ApiError::not_found("nobody has this friend code"))
@@ -174,9 +208,8 @@ fn by_code(core: &Core, typed: &str) -> Result<User, ApiError> {
 pub async fn lookup(
     State(app): State<Arc<App>>,
     Caller(_): Caller,
-    query: Result<Query<LookupQuery>, axum::extract::rejection::QueryRejection>,
+    Params(query): Params<LookupQuery>,
 ) -> Answer<User> {
-    let Query(query) = query.map_err(|error| ApiError::bad("bad_request", error.body_text()))?;
     by_code(&app.core(), &query.code).map(Json)
 }
 
@@ -186,7 +219,7 @@ pub async fn friends(State(app): State<Arc<App>>, Caller(who): Caller) -> Answer
     app.core().friends_view(who).map(Json)
 }
 
-fn known(core: &Core, who: Xuid) -> Result<User, ApiError> {
+pub fn known(core: &Core, who: Xuid) -> Result<User, ApiError> {
     core.db.user(who)?.ok_or_else(|| ApiError::not_found("no such player"))
 }
 

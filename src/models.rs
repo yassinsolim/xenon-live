@@ -5,7 +5,7 @@ use std::fmt;
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer, de::Error as _};
 
-use crate::ApiError;
+use crate::{ApiError, achievements::Unlocked, messages::MessageView};
 
 /// The size of an Xbox 360 `XSESSION_INFO` in bytes.
 pub const SESSION_SIZE: usize = 60;
@@ -32,8 +32,24 @@ impl fmt::Display for Xuid {
 }
 
 /// An Xbox 360 title ID (32-bit big-endian, serialized as 8 hexadecimal digits).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct TitleId(pub u32);
+
+impl TitleId {
+    pub fn parse(text: &str) -> Option<Self> {
+        fixed_hex(text).map(|bytes| Self(u32::from_be_bytes(bytes)))
+    }
+
+    /// As it stands in a request's path.
+    pub fn from_path(text: &str) -> Result<Self, ApiError> {
+        Self::parse(text).ok_or_else(|| ApiError::bad("bad_title", "a title id is 8 hexadecimal digits"))?.played()
+    }
+
+    /// Refuses 0, which is no title: nothing is kept for it.
+    pub fn played(self) -> Result<Self, ApiError> {
+        if self.0 == 0 { Err(ApiError::bad("bad_title", "00000000 is not a title")) } else { Ok(self) }
+    }
+}
 
 impl fmt::Display for TitleId {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -88,12 +104,7 @@ macro_rules! as_text {
     };
 }
 as_text!(Xuid, Xuid::to_string, Xuid::parse, "an online XUID as 16 hexadecimal digits");
-as_text!(
-    TitleId,
-    TitleId::to_string,
-    |text: &str| fixed_hex(text).map(|b| TitleId(u32::from_be_bytes(b))),
-    "a title id as 8 hexadecimal digits"
-);
+as_text!(TitleId, TitleId::to_string, TitleId::parse, "a title id as 8 hexadecimal digits");
 as_text!(
     SessionInfo,
     |s: &SessionInfo| hex::encode(s.0),
@@ -152,12 +163,56 @@ impl Presence {
     }
 }
 
+/// How a player wishes to be seen while connected.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Appearance {
+    #[default]
+    Online,
+    Away,
+    Busy,
+    AppearOffline,
+}
+
+impl Appearance {
+    /// Stored by its place in here.
+    pub const ALL: [Self; 4] = [Self::Online, Self::Away, Self::Busy, Self::AppearOffline];
+}
+
+/// Xbox Live's gamer zones.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Zone {
+    #[default]
+    Recreation,
+    Pro,
+    Underground,
+    Family,
+}
+
+impl Zone {
+    /// Stored by its place in here.
+    pub const ALL: [Self; 4] = [Self::Recreation, Self::Pro, Self::Underground, Self::Family];
+}
+
+/// How others see a player: one who appears offline is offline.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Status {
+    Online,
+    Away,
+    Busy,
+    Offline,
+}
+
 /// A player with whether they are online, and in what.
 #[derive(Clone, Debug, Serialize)]
 pub struct Player {
     #[serde(flatten)]
     pub user: User,
     pub online: bool,
+    pub status: Status,
+    pub avatar_id: u8,
     pub presence: Option<Presence>,
 }
 
@@ -274,6 +329,14 @@ pub enum Push {
         party_id: String,
         reason: LeftReason,
     },
+    /// The player's own new achievements: those of one request together.
+    Achievement {
+        unlocked: Vec<Unlocked>,
+        gamerscore: i64,
+    },
+    Message {
+        message: MessageView,
+    },
     Error {
         code: &'static str,
         message: String,
@@ -348,6 +411,25 @@ pub enum InviteWhat {
     },
     /// To the party the sender is in.
     Party,
+}
+
+/// Free text for others to read: at most `max` characters, none of them a
+/// control character or one that turns the text around it (bidi overrides).
+pub fn check_text(field: &str, text: &str, max: usize) -> Result<(), ApiError> {
+    let hidden = |c: char| c.is_control() || matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}');
+    if text.chars().count() > max || text.chars().any(hidden) {
+        return Err(ApiError::bad("bad_text", format!("{field} is at most {max} printable characters")));
+    }
+    Ok(())
+}
+
+/// A name in a path (a leaderboard, a save slot): 1 to 32 of `a-z 0-9 _ - .`.
+pub fn check_name(field: &str, name: &str) -> Result<(), ApiError> {
+    let known = |c: u8| c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, b'_' | b'-' | b'.');
+    if !(1..=32).contains(&name.len()) || !name.bytes().all(known) {
+        return Err(ApiError::bad("bad_name", format!("{field} is 1 to 32 of a-z, 0-9, _, - and .")));
+    }
+    Ok(())
 }
 
 /// An Xbox Live-style gamertag: 3 to 15 ASCII characters, starting with a letter.

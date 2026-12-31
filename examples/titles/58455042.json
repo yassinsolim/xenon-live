@@ -1,0 +1,37 @@
+{
+  "$schema": "./title.schema.json",
+  "title_id": "58455042",
+  "title_name": "Example Racer",
+  "achievements": [
+    {
+      "id": 1,
+      "name": "Green Light",
+      "description": "Finish your first race.",
+      "gamerscore": 10
+    },
+    {
+      "id": 2,
+      "name": "Clean Sheet",
+      "description": "Win a race without touching another car.",
+      "gamerscore": 40
+    },
+    {
+      "id": 3,
+      "name": "World Tour",
+      "description": "Win a race on every track.",
+      "gamerscore": 100
+    },
+    {
+      "id": 4,
+      "name": "The Long Way Round",
+      "description": "Drive a whole lap in reverse.",
+      "gamerscore": 25,
+      "secret": true
+    }
+  ],
+  "leaderboards": [
+    { "id": "lap.harbor", "name": "Harbor: best lap (ms)", "mode": "best_low" },
+    { "id": "career.points", "name": "Career points", "mode": "increment" },
+    { "id": "drift.best", "name": "Longest drift", "mode": "best_high" }
+  ]
+}
