@@ -95,6 +95,11 @@ The transport must outlive the client: declare it first. Try it without your gam
 
 ### Android
 
+There are two ways, and a game takes one of them: two clients would sign in twice.
+
+- **The C++ client**, for a game that is native code and for the [XenonRecomp bridge](#4-xenonrecomp-let-the-games-own-calls-do-it): the steps below.
+- **The Kotlin client**, if the menus are Android's or the game is in Kotlin: [next section](#android-in-kotlin).
+
 Files: [`sdk/examples/android`](../sdk/examples/android). The key is in the Android Keystore; HTTP and the WebSocket are OkHttp's.
 
 1. In the `CMakeLists.txt` of the native code:
@@ -141,6 +146,42 @@ Files: [`sdk/examples/android`](../sdk/examples/android). The key is in the Andr
 If the app is minified, keep the class and its native methods: `-keep class org.xenonlive.sdk.** { *; }`.
 
 A Keystore key does not leave the device and goes when the app is uninstalled. Offer [linking a device](#the-same-account-on-another-device), so that players do not lose their account with it.
+
+#### Android, in Kotlin
+
+[`sdk/kotlin`](../sdk/kotlin) is a client of its own, with OkHttp as its only dependency. Android 8 (API 26) or newer.
+
+1. Compile its sources with the app's:
+
+   ```kotlin
+   android {
+       sourceSets["main"].kotlin.srcDirs(
+           "../xenon-live/sdk/kotlin/src/main/kotlin",
+           "../xenon-live/sdk/kotlin/src/android/kotlin", // the key in the Keystore
+       )
+   }
+   dependencies {
+       implementation("com.squareup.okhttp3:okhttp:4.12.0")
+   }
+   ```
+
+   The app needs the permission `android.permission.INTERNET`.
+
+2. In the activity:
+
+   ```kotlin
+   val live = XenonLiveClient(url, audience, KeystoreKey(), filesDir, mainExecutor) { event -> // mainExecutor: API 28
+       if (event is XenonLiveEvent.AchievementsUnlocked) event.unlocked.forEach(::showToast)
+   }
+   live.start()
+   live.unlock(TITLE, 1) // kept until the server has it
+   ```
+
+   `start`, `unlock`, `setPresence` and `close` return at once. The others, such as `live.friends()` or `live.leaderboard(TITLE, "lap.harbor")`, wait for the answer and throw an `IOException`: call them on another thread.
+
+3. For the game's native code, add [`sdk/kotlin/jni`](../sdk/kotlin/jni) with `add_subdirectory`, link `xenon_live_jni`, and make a `NativeBridge(live)` once the library is loaded. [`xenon_live_jni.h`](../sdk/kotlin/jni/xenon_live_jni.h) has the calls for unlocks, scores, presence and the server's frames.
+
+Cloud saves are encrypted by `SaveCipher`, in the same format as the other SDKs.
 
 ### Nintendo Switch
 

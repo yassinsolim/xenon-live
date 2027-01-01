@@ -77,7 +77,7 @@ add_subdirectory(xenon-live/sdk)
 target_link_libraries(my_game PRIVATE xenon_live::xenon_live)
 ```
 
-The SDK does the protocol, and your port lends it HTTP, a WebSocket and a key. [`sdk/examples`](sdk/examples) has that part for every platform. On a PC, where it uses libcurl and OpenSSL:
+The SDK does the protocol, and your port lends it HTTP, a WebSocket and a key. [`sdk/examples`](sdk/examples) has that part for PC and Android, [`sdk/switch`](sdk/switch) for Switch and [`sdk/swift`](sdk/swift) for iOS and macOS. On a PC, where it uses libcurl and OpenSSL:
 
 ```cpp
 #include "curl_transport.hpp"
