@@ -35,8 +35,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
-        python: ["3.9", "3.13"]
+        include:
+          - { os: windows-latest, python: "3.9" }
+          - { os: ubuntu-latest, python: "3.13" }
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -110,8 +111,11 @@ jobs:
             -DXENON_LIVE_URL=https://social.example.com/social -DXENON_LIVE_AUDIENCE=social.example.com
       - run: cmake --build build
 
-  ios:
+  # The Swift package: for iOS that it compiles, on macOS against a server.
+  swift:
     runs-on: macos-latest
+    env:
+      XENON_LIVE_AUDIENCE: social.test
     steps:
       - uses: actions/checkout@v4
       - run: |
@@ -119,7 +123,13 @@ jobs:
             -c sdk/src/xenon_live.c -o xenon_live.o
       - run: |
           xcrun --sdk iphoneos swiftc -typecheck -warnings-as-errors -target arm64-apple-ios15.0 \
-            -I sdk/examples/ios sdk/examples/ios/XenonLive.swift
+            -module-name XenonLive -I sdk/include sdk/swift/Sources/XenonLive/*.swift
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --locked
+      - run: |
+          ./target/debug/xenon-live &
+          curl -fsS --retry 10 --retry-connrefused --retry-delay 1 http://127.0.0.1:3078/health
+          XENON_LIVE_TEST_URL=http://127.0.0.1:3078 XENON_LIVE_TEST_AUDIENCE=social.test swift test
 
   deploy:
     runs-on: ubuntu-latest

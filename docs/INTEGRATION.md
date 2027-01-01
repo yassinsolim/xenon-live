@@ -2,12 +2,40 @@
 
 For authors of Xbox 360 recompilations and homebrew ports. You need a server (see [Hosting it](../README.md#hosting-it), or run one on your PC) and a port that builds.
 
+**In a hurry?** [Five minutes](#five-minutes-from-nothing-to-an-achievement) get a server and an achievement going. The rest explains it.
+
 1. [How it fits together](#1-how-it-fits-together)
-2. [Pick your platform](#2-pick-your-platform): [PC](#windows-linux-and-macos), [Android](#android), [Switch](#nintendo-switch), [iOS](#ios), [your own transport](#a-transport-of-your-own)
+2. [Pick your platform](#2-pick-your-platform): [PC](#windows-linux-and-macos), [Android](#android), [Switch](#nintendo-switch), [iOS and macOS](#ios-and-macos), [your own transport](#a-transport-of-your-own)
 3. [Use it in the game](#3-use-it-in-the-game)
 4. [XenonRecomp: let the game's own calls do it](#4-xenonrecomp-let-the-games-own-calls-do-it)
 5. [Describe your game to the server](#5-describe-your-game-to-the-server)
 6. [Before you release](#6-before-you-release)
+
+## Five minutes: from nothing to an achievement
+
+**1. A server on your PC**, with its web pages:
+
+```bash
+git clone https://github.com/yassinsolim/xenon-live && cd xenon-live
+XENON_LIVE_AUDIENCE=localhost XENON_LIVE_PUBLIC_WEB=1 docker compose up -d --build
+curl -fsS http://127.0.0.1:3078/health
+```
+
+In PowerShell, set the variables first: `$env:XENON_LIVE_AUDIENCE="localhost"; $env:XENON_LIVE_PUBLIC_WEB="1"`. For a phone or a console to reach it, it needs [a host name and TLS](../README.md#hosting-it).
+
+**2. A client in your game.** Take your platform's: [PC](#windows-linux-and-macos), [Android](#android), [Switch](#nintendo-switch), [iOS and macOS](#ios-and-macos).
+
+**3. What the game has to say.** In a XenonRecomp port, [the bridge](#4-xenonrecomp-let-the-games-own-calls-do-it) takes it from the game's own XAM calls. Anywhere else, or for what the game never had, it is a call each:
+
+| | C++ | In the protocol |
+|---|---|---|
+| Profile | `client.profile(done);` | `GET /v1/profile` |
+| Achievement | `client.unlock(TITLE, 1);` | `POST /v1/achievements/unlock` |
+| Leaderboard | `client.submit_score(TITLE, "lap.harbor", 83'214, "", "", done);` | `POST /v1/leaderboards/{title_id}/{board_id}` |
+| Lobby | `client.open_lobby(options, done);` | `POST /v1/lobbies` |
+| Cloud save | `client.put_save(TITLE, "slot1", data, nonce, version, done);` | `PUT /v1/saves/{title_id}/{slot}` |
+
+**4. Look at it.** Start the game, unlock something, and open <http://127.0.0.1:3078/> with the friend code that the client got when it signed in.
 
 ## 1. How it fits together
 
@@ -128,27 +156,40 @@ In your port, compile `common/curl_transport.cpp` and `switch/keys_mbedtls.cpp`,
 
 Run it with full memory, by holding R while a game starts, rather than from the album applet.
 
-### iOS
+### iOS and macOS
 
-Files: [`sdk/examples/ios`](../sdk/examples/ios). iOS 15 or newer. The key is in the Secure Enclave; HTTP and the WebSocket are `URLSession`'s.
+A Swift package: iOS 15 or macOS 12, and nothing else. The key is in the Secure Enclave; HTTP and the WebSocket are `URLSession`'s.
 
-1. Add `sdk/src/xenon_live.c` and `sdk/examples/ios/XenonLive.swift` to the target.
-2. Add `sdk/examples/ios` to **Import Paths** (`SWIFT_INCLUDE_PATHS`), which makes the C header the module `CXenonLive`, and `sdk/include` to **Header Search Paths**.
-3. On the main thread:
+1. In Xcode, **File > Add Package Dependencies** with `https://github.com/yassinsolim/xenon-live`, or in a `Package.swift`:
 
    ```swift
-   let live = try XenonLive(url: "https://social.example.com/social", audience: "social.example.com")
-   live.onEvent = { event in /* event.type is XL_EVENT_… */ }
+   .package(url: "https://github.com/yassinsolim/xenon-live", branch: "main")
+   // and in the target: .product(name: "XenonLive", package: "xenon-live")
+   ```
+
+2. On the main thread:
+
+   ```swift
+   import XenonLive
+
+   let live = try XenonLiveClient(url: "https://social.example.com/social", audience: "social.example.com")
+   let toasts = AchievementToasts()
+   live.onEvent = { event in
+       if case .achievements(let unlocks) = event { toasts.show(unlocks) }
+   }
    live.start()
 
    try live.unlock(title: 0x58455042, achievement: 1)
-   let friends = try await live.request("GET", "/v1/friends") // JSON, as in PROTOCOL.md
+   let friends = try await live.friends().friends
+   let card = try await live.gamerCard(of: "7K3Q-M0X1")
 
-   live.poll()  // once a frame, or from a timer
-   live.close() // when done with it
+   live.poll()    // once a frame, or from a timer
+   live.close()   // when done with it
    ```
 
-`live.client` is the `xl_client *` for all other functions of `xenon_live.h`. A game in C++ can also take the C++ client and write the transport in Objective-C++.
+3. In SwiftUI, `GameView().achievementToasts(toasts)` shows "Achievement unlocked" over the game.
+
+Saves are encrypted for you: `putSave` and `save` take a `SaveCipher`, whose key `SaveCipher.load()` keeps in the keychain. `live.client` is the `xl_client *` for the functions of `xenon_live.h` that have none in Swift. A game in C++ can also take the C++ client and write the transport in Objective-C++.
 
 ### A transport of your own
 
