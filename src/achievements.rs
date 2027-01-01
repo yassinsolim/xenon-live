@@ -70,12 +70,12 @@ impl Db {
             .collect()
     }
 
-    /// Of all titles, the last first.
+    /// Of the titles others may know of, the last first.
     pub fn latest_achievements(&self, who: Xuid, limit: u32) -> DbResult<Vec<(TitleId, u16, Earned)>> {
         self.conn
             .prepare_cached(
-                "SELECT title_id, id, gamerscore, unlocked_at FROM achievements WHERE xuid = ?1
-                 ORDER BY unlocked_at DESC, title_id, id LIMIT ?2",
+                "SELECT title_id, id, gamerscore, unlocked_at FROM achievements JOIN user_titles USING (xuid, title_id)
+                 WHERE xuid = ?1 AND last_played_at > 0 ORDER BY unlocked_at DESC, title_id, id LIMIT ?2",
             )?
             .query_map(params![key(who), limit], |row| {
                 let earned = Earned { gamerscore: row.get(2)?, unlocked_at: row.get(3)? };

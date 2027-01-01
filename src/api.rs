@@ -1,7 +1,7 @@
 //! The HTTP half: everything a player does that is not their live presence.
 
 use std::{
-    net::{IpAddr, Ipv4Addr, SocketAddr},
+    net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr},
     sync::Arc,
 };
 
@@ -62,9 +62,10 @@ impl<T: DeserializeOwned, S: Send + Sync> FromRequestParts<S> for Params<T> {
     }
 }
 
-/// The client's address, for rate limits only. The server listens on loopback
-/// behind a reverse proxy (such as Caddy) that overwrites `X-Forwarded-For`
-/// with the peer address it sees.
+/// The client's address, for rate limits only: of an IPv6 address the /64, which
+/// is what one client is given. The server listens on loopback behind a reverse
+/// proxy (such as Caddy) that overwrites `X-Forwarded-For` with the peer address
+/// it sees.
 pub struct Client(pub IpAddr);
 
 impl<S: Send + Sync> FromRequestParts<S> for Client {
@@ -76,7 +77,11 @@ impl<S: Send + Sync> FromRequestParts<S> for Client {
             .get("x-forwarded-for")
             .and_then(|value| value.to_str().ok()?.rsplit(',').next()?.trim().parse().ok());
         let peer = || parts.extensions.get::<ConnectInfo<SocketAddr>>().map(|info| info.0.ip());
-        Ok(Self(forwarded.or_else(peer).unwrap_or(IpAddr::V4(Ipv4Addr::LOCALHOST))))
+        let address: IpAddr = forwarded.or_else(peer).unwrap_or(IpAddr::V4(Ipv4Addr::LOCALHOST));
+        Ok(Self(match address.to_canonical() {
+            IpAddr::V6(v6) => IpAddr::V6(Ipv6Addr::from_bits(v6.to_bits() & (u128::MAX << 64))),
+            v4 => v4,
+        }))
     }
 }
 
