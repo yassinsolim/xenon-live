@@ -37,6 +37,8 @@ mod recent;
 mod saves;
 #[path = "integration/v02.rs"]
 mod v02;
+#[path = "integration/web.rs"]
+mod web;
 
 const AUDIENCE: &str = "social.test";
 const TITLE_A: &str = "fffe0001";
