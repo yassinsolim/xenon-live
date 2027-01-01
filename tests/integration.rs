@@ -27,6 +27,8 @@ mod leaderboards;
 mod lobbies;
 #[path = "integration/profile.rs"]
 mod profile;
+#[path = "integration/recent.rs"]
+mod recent;
 #[path = "integration/v02.rs"]
 mod v02;
 
