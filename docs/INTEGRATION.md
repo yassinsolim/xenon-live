@@ -144,15 +144,34 @@ A Keystore key does not leave the device and goes when the app is uninstalled. O
 
 ### Nintendo Switch
 
-Files: [`sdk/examples/switch`](../sdk/examples/switch) and [`sdk/examples/common`](../sdk/examples/common). Needs devkitPro with `switch-dev`, `switch-curl` and `switch-mbedtls`. The transport is the one of the PC, with mbedTLS for the key.
+Files: [`sdk/switch`](../sdk/switch). Needs devkitPro with `switch-dev`, `switch-curl` and `switch-mbedtls`. HTTP and the WebSocket are libcurl's, the key is mbedTLS's, in a file on the SD card.
+
+1. In the port's `CMakeLists.txt`:
+
+   ```cmake
+   add_subdirectory(xenon-live/sdk/switch xenon_live)
+   target_link_libraries(my_game PRIVATE xenon_live::nx)
+   ```
+
+2. On the thread of the game:
+
+   ```cpp
+   #include "xenon_live_nx.hpp"
+
+   xenon_live::nx::Live live({url, audience, "sdmc:/switch/my-game"}, on_event);
+   live.client().unlock(TITLE, 1);
+   // each frame: live.update();
+   ```
+
+It starts the sockets, unless the port did, and signs in as soon as the console is on the internet. In airplane mode, unlocks wait on the SD card.
+
+[`sdk/examples/switch`](../sdk/examples/switch) is a whole program:
 
 ```bash
 cmake -S sdk/examples/switch -B build -DCMAKE_TOOLCHAIN_FILE=$DEVKITPRO/cmake/Switch.cmake \
   -DXENON_LIVE_URL=https://social.example.com/social -DXENON_LIVE_AUDIENCE=social.example.com
 cmake --build build   # xenon_live_switch.nro
 ```
-
-In your port, compile `common/curl_transport.cpp` and `switch/keys_mbedtls.cpp`, link the libraries that the example's `CMakeLists.txt` links, and use the code for the PC. [`main.cpp`](../sdk/examples/switch/main.cpp) shows what the console needs around it, such as starting the sockets service. Keep the folder on the SD card in your port's own directory.
 
 Run it with full memory, by holding R while a game starts, rather than from the album applet.
 

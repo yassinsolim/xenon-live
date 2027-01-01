@@ -1,4 +1,4 @@
-// What the curl transport needs of a cryptographic library: keys_openssl.cpp on a PC, keys_mbedtls.cpp on a Switch.
+// What the curl transport needs of a cryptographic library: keys_openssl.cpp on a PC, keys_mbedtls.cpp of sdk/switch on a Switch.
 #pragma once
 
 #include "xenon_live.hpp"

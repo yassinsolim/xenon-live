@@ -111,6 +111,23 @@ jobs:
             -DXENON_LIVE_URL=https://social.example.com/social -DXENON_LIVE_AUDIENCE=social.example.com
       - run: cmake --build build
 
+  # The same code with a PC in place of the console, against a server.
+  switch-host:
+    runs-on: ubuntu-latest
+    env:
+      XENON_LIVE_AUDIENCE: social.test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+      - run: sudo apt-get update && sudo apt-get install -y libcurl4-openssl-dev libmbedtls-dev
+      - run: cmake -S sdk/switch -B build && cmake --build build
+      - run: ctest --test-dir build --output-on-failure
+      - run: cargo build --locked
+      - run: |
+          ./target/debug/xenon-live &
+          curl -fsS --retry 10 --retry-connrefused --retry-delay 1 http://127.0.0.1:3078/health
+          ./build/test_live_nx http://127.0.0.1:3078 social.test
+
   # The Swift package: for iOS that it compiles, on macOS against a server.
   swift:
     runs-on: macos-latest
