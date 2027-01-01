@@ -62,8 +62,8 @@ async fn a_page_is_read_at_the_place_it_is_asked_for() {
     assert_eq!(view["total_entries"], 31);
     // Around is read from the middle: one of the better, one of the worse.
     let (_, around) = me.get(&server, &format!("{}?scope=around&limit=3", board)).await;
-    // The window is put by how many stand before them: of 20 before them,
-    // half a page of 3 is 1, so the 21st is read twice from where ties stand.
+    // The window is put by how many rows stand before theirs, and half of a
+    // page of 3 is one: the one just above them, themselves, the one below.
     assert_eq!(ranks(&around), [21, 21, 23], "the 21st of 31 stands with ten above them");
     assert_eq!(around["entries"][1]["xuid"], me.xuid);
     // A page that begins past the end is empty, not an error.
