@@ -1,8 +1,10 @@
 //! The web pages of a server that has `XENON_LIVE_PUBLIC_WEB=1`: its status,
-//! gamer cards and games. They are written here and load nothing from elsewhere.
+//! gamer cards, comparisons and games. They are written here and load nothing
+//! from elsewhere.
 //!
 //! They show what any signed-in stranger could see and no more: no presence, no
-//! session of a lobby, and no friend code of a player who is only listed.
+//! session of a lobby, and no friend code of a player who is only listed. Only
+//! the showcase (`demo.rs`), whose players are made up, links to all of them.
 //! All links are relative, so that they also work below a path such as `/social/`.
 
 use std::{
@@ -25,10 +27,10 @@ use crate::{
     achievements::{Earned, EarnedMap, Entry, entries},
     api::{Client, Params, by_code},
     auth,
-    db::Db,
+    db::{Db, key},
     leaderboards::global_page,
     lobbies::Lobby,
-    models::{TitleId, Zone},
+    models::{TitleId, User, Xuid, Zone},
     now,
     titles::Titles,
 };
@@ -42,12 +44,14 @@ const LOBBIES_SHOWN: usize = 20;
 const GAMES_SHOWN: u32 = 24;
 const UNLOCKS_SHOWN: u32 = 50;
 const TOP: u32 = 25;
+const PLAYERS_SHOWN: usize = 12;
 
 pub fn router() -> Router<Arc<App>> {
     Router::new()
         .route("/", get(home))
         .route("/u", get(lookup))
         .route("/u/{friend_code}", get(card))
+        .route("/compare", get(compare))
         .route("/games/{title_id}", get(game))
         .route("/style.css", get(|| async { asset("text/css; charset=utf-8", STYLE) }))
         .route("/app.js", get(|| async { asset("text/javascript; charset=utf-8", SCRIPT) }))
@@ -126,6 +130,34 @@ impl Display for Gamerpic {
     }
 }
 
+/// A game's picture, made from its name: nobody else's artwork is on the server.
+struct Tile<'a>(TitleId, &'a str);
+
+impl Display for Tile<'_> {
+    fn fmt(&self, f: &mut Formatter) -> fmt::Result {
+        let hue = self.0.0.wrapping_mul(0x9E37_79B1) % 360;
+        let initials: String = self
+            .1
+            .split_whitespace()
+            .filter_map(|word| word.chars().next())
+            .take(2)
+            .flat_map(char::to_uppercase)
+            .collect();
+        write!(
+            f,
+            r##"<svg class="tile" viewBox="0 0 40 40" aria-hidden="true"><rect width="40" height="40" fill="hsl({hue} 55% 24%)"/><path d="M0 40 40 8v32z" fill="hsl({hue} 60% 34%)"/><text x="20" y="26" text-anchor="middle">{}</text></svg>"##,
+            Esc(&initials)
+        )
+    }
+}
+
+/// A player's name, which leads to their card only in the showcase: a friend
+/// code is for its owner to give away.
+fn tag(app: &App, root: &str, user: &User) -> String {
+    let name = Esc(&user.gamertag);
+    if app.config.demo { format!("<a href=\"{root}u/{}\">{name}</a>", user.friend_code) } else { name.to_string() }
+}
+
 fn title_name(titles: &Titles, title: TitleId) -> String {
     titles.name(title).unwrap_or_else(|| format!("Title {}", title.to_string().to_uppercase()))
 }
@@ -145,6 +177,7 @@ fn page(status: StatusCode, root: &str, title: &str, body: &str) -> Response {
 </head>
 <body>
 <header><a class="brand" href="{root}"><span class="orb"></span>Xenon Live</a>
+<nav class="blades"><a href="{root}#lobbies">Lobbies</a> <a href="{root}#players">Players</a> <a href="{root}#games">Games</a></nav>
 <form action="{root}u"><label for="code">Friend code</label>
 <input id="code" name="code" placeholder="XXXX-YYYY" maxlength="12" autocomplete="off" spellcheck="false" required>
 <button>Find</button></form></header>
@@ -205,6 +238,12 @@ impl Db {
             .query_map(params![title.0, limit], |row| Ok((row.get(0)?, Earned { gamerscore: 0, unlocked_at: 0 })))?
             .collect()
     }
+
+    fn unlocked(&self, who: Xuid) -> DbResult<i64> {
+        self.conn
+            .prepare_cached("SELECT count(*) FROM achievements WHERE xuid = ?1")?
+            .query_row([key(who)], |row| row.get(0))
+    }
 }
 
 // ---- the pages ----
@@ -215,7 +254,13 @@ async fn home(State(app): State<Arc<App>>, Client(address): Client) -> Result<Re
         let titles = &app.config.titles;
         let core = app.core();
         let lobbies: Vec<&Lobby> = core.lobbies.public().collect();
-        let mut body = format!(
+        let mut body = String::new();
+        if app.config.demo {
+            body +=
+                "<p class=\"note\">A showcase: these games and players are made up, and nothing can be changed.</p>\n";
+        }
+        let _ = write!(
+            body,
             r#"<section class="hero"><h1>Server status</h1>
 <dl class="stats"><div><dt>Status</dt><dd class="good">Up</dd></div><div><dt>Online now</dt><dd id="online">{}</dd></div>
 <div><dt>Players</dt><dd>{}</dd></div><div><dt>Open lobbies</dt><dd>{}</dd></div></dl></section>
@@ -224,9 +269,11 @@ async fn home(State(app): State<Arc<App>>, Client(address): Client) -> Result<Re
             core.db.users()?,
             lobbies.len()
         );
-        body += "<section class=\"panel\"><h2>Open lobbies</h2>\n";
+        body += "<section class=\"panel\" id=\"lobbies\"><h2>Open lobbies</h2>\n";
         body += &lobby_table(&core, titles, "", &lobbies)?;
-        body += "</section>\n<section class=\"panel\"><h2>Games</h2>\n";
+        body += "</section>\n<section class=\"panel\" id=\"players\"><h2>Recent players</h2>\n";
+        body += &recent_players(&app, &core)?;
+        body += "</section>\n<section class=\"panel\" id=\"games\"><h2>Games</h2>\n";
 
         let mut games = core.db.top_titles(GAMES_SHOWN)?;
         for title in titles.all() {
@@ -243,7 +290,8 @@ async fn home(State(app): State<Arc<App>>, Client(address): Client) -> Result<Re
                 let s = if players == 1 { "" } else { "s" };
                 let _ = writeln!(
                     body,
-                    "<li><a href=\"games/{id}\"><b>{}</b><small>{players} player{s}</small></a></li>",
+                    "<li><a href=\"games/{id}\">{}<span><b>{}</b><small>{players} player{s}</small></span></a></li>",
+                    Tile(id, &name),
                     Esc(&name)
                 );
             }
@@ -251,6 +299,29 @@ async fn home(State(app): State<Arc<App>>, Client(address): Client) -> Result<Re
         }
         body += "</section>\n";
         Ok(("Status".into(), body))
+    })
+}
+
+/// Who a leaderboard took a score of since the server started.
+fn recent_players(app: &App, core: &Core) -> Result<String, ApiError> {
+    let mut list = String::new();
+    for one in core.hub.scorers().take(PLAYERS_SHOWN) {
+        let Some(user) = core.db.user(one.who)? else { continue };
+        let _ = writeln!(
+            list,
+            "<li>{}<span><b>{}</b><small>{} G &middot; <a href=\"games/{}\">{}</a> &middot; {}</small></span></li>",
+            Gamerpic(core.hub.look(one.who).avatar_id),
+            tag(app, "", &user),
+            core.db.gamerscore(one.who)?,
+            one.title,
+            Esc(&title_name(&app.config.titles, one.title)),
+            Day(one.at)
+        );
+    }
+    Ok(if list.is_empty() {
+        "<p class=\"none\">Nobody has set a score since the server started.</p>\n".into()
+    } else {
+        format!("<ul class=\"players\">\n{list}</ul>\n")
     })
 }
 
@@ -266,7 +337,7 @@ fn lobby_table(core: &Core, titles: &Titles, root: &str, lobbies: &[&Lobby]) -> 
         let label = if lobby.label.is_empty() { &host } else { &lobby.label };
         let _ = writeln!(
             table,
-            "<tr><td><b>{}</b><small>{}</small></td><td><a href=\"{root}games/{}\">{}</a></td><td>{}</td><td>{}</td><td>{}/{}{}</td></tr>",
+            "<tr><td><b>{}</b><small>{}</small></td><td><a href=\"{root}games/{}\">{}</a></td><td>{}</td><td>{}</td><td class=\"seats\">{}/{}{}<progress max=\"{max}\" value=\"{now}\"></progress></td></tr>",
             Esc(label),
             Esc(&host),
             lobby.title_id,
@@ -276,6 +347,8 @@ fn lobby_table(core: &Core, titles: &Titles, root: &str, lobbies: &[&Lobby]) -> 
             lobby.players,
             lobby.max_players,
             if lobby.joinable { "" } else { " (closed)" },
+            max = lobby.max_players,
+            now = lobby.players,
         );
     }
     table += "</tbody></table></div>\n";
@@ -315,23 +388,34 @@ async fn card(
         let core = app.core();
         let user = by_code(&core, &code)?;
         let profile = core.db.profile(user.xuid)?;
-        let (zone, zone_name) = match profile.zone {
-            Zone::Recreation => ("recreation", "Recreation"),
-            Zone::Pro => ("pro", "Pro"),
-            Zone::Underground => ("underground", "Underground"),
-            Zone::Family => ("family", "Family"),
-        };
+        let (zone, zone_name) = zone(profile.zone);
+        let latest = core.db.latest_achievements(user.xuid, UNLOCKS_SHOWN)?;
         let mut body = format!(
-            r#"<section class="card {zone}">{}<div><h1>{}</h1><p class="motto">{}</p>
-<p><span class="zone">{zone_name}</span> <code id="friend-code">{}</code></p></div>
-<p class="score"><b>{}</b><span class="g">G</span></p></section>
+            r#"<section class="card {zone}"><h1>{}</h1>
+<div class="face">{}<dl><div><dt>Gamerscore</dt><dd class="score">{}<span class="g">G</span></dd></div>
+<div><dt>Zone</dt><dd class="zone">{zone_name}</dd></div><div><dt>Achievements</dt><dd>{}</dd></div>
+<div><dt>Friend code</dt><dd><code id="friend-code">{}</code></dd></div></dl></div>
+<p class="motto">{}</p>
 "#,
-            Gamerpic(core.hub.look(user.xuid).avatar_id),
             Esc(&user.gamertag),
-            Esc(&profile.motto),
+            Gamerpic(core.hub.look(user.xuid).avatar_id),
+            core.db.gamerscore(user.xuid)?,
+            core.db.unlocked(user.xuid)?,
             user.friend_code,
-            core.db.gamerscore(user.xuid)?
+            Esc(&profile.motto)
         );
+        if let Some((title, id, earned)) = latest.first() {
+            let info = titles.get(*title).and_then(|title| title.achievement(*id)).filter(|info| !info.secret);
+            let name = info.map_or_else(|| title_name(titles, *title), |info| info.name.clone());
+            let _ = writeln!(
+                body,
+                "<p class=\"unlocked\"><span class=\"orb\"></span><span>Latest achievement<br><b>{} G - {}</b></span></p>",
+                earned.gamerscore,
+                Esc(&name)
+            );
+        }
+        body += "</section>\n";
+        body += &compare_form(&app, &core, &user)?;
         if !profile.bio.is_empty() || profile.created_at.is_some() {
             body += "<section class=\"panel\"><h2>About</h2>\n";
             if !profile.bio.is_empty() {
@@ -352,19 +436,29 @@ async fn card(
             for game in games {
                 let id = game.title_id;
                 let count = game.unlocked_count;
-                let _ = writeln!(
+                let name = title_name(titles, id);
+                let all = titles.get(id).map(|title| title.achievements.len());
+                let _ = write!(
                     body,
-                    "<li><a href=\"../games/{id}\"><b>{}</b><small>{} &middot; {count} unlocked &middot; {} G</small></a></li>",
-                    Esc(&title_name(titles, id)),
+                    "<li><a href=\"../games/{id}\">{}<span><b>{}</b><small>{} &middot; {} G</small>",
+                    Tile(id, &name),
+                    Esc(&name),
                     Day(game.last_played_at.unwrap_or_else(now)),
                     game.gamerscore
                 );
+                let _ = match all {
+                    Some(all) => write!(
+                        body,
+                        "<small>{count} of {all} unlocked</small><progress max=\"{all}\" value=\"{count}\"></progress>"
+                    ),
+                    None => write!(body, "<small>{count} unlocked</small>"),
+                };
+                body += "</span></a></li>\n";
             }
             body += "</ul>\n";
         }
 
         body += "</section>\n<section class=\"panel\"><h2>Latest achievements</h2>\n";
-        let latest = core.db.latest_achievements(user.xuid, UNLOCKS_SHOWN)?;
         if latest.is_empty() {
             body += "<p class=\"none\">No achievements yet.</p>\n";
         } else {
@@ -389,14 +483,131 @@ async fn card(
     })
 }
 
-/// `about` is HTML already.
-fn achievement(entry: &Entry, about: Option<&str>, worth: bool) -> String {
-    let name = match &entry.name {
+fn zone(zone: Zone) -> (&'static str, &'static str) {
+    match zone {
+        Zone::Recreation => ("recreation", "Recreation"),
+        Zone::Pro => ("pro", "Pro"),
+        Zone::Underground => ("underground", "Underground"),
+        Zone::Family => ("family", "Family"),
+    }
+}
+
+fn compare_form(app: &App, core: &Core, user: &User) -> Result<String, ApiError> {
+    let code = &user.friend_code;
+    let mut form = format!(
+        r#"<section class="panel"><h2>Compare achievements</h2>
+<form action="../compare"><input type="hidden" name="a" value="{code}"><label for="other">With friend code</label>
+<input id="other" name="b" placeholder="XXXX-YYYY" maxlength="12" autocomplete="off" spellcheck="false" required>
+<button>Compare</button></form>
+"#
+    );
+    if app.config.demo {
+        form += "<p class=\"with\">";
+        for one in core.hub.scorers().filter(|one| one.who != user.xuid) {
+            if let Some(other) = core.db.user(one.who)? {
+                let _ = write!(
+                    form,
+                    "<a href=\"../compare?a={code}&amp;b={}\">{}</a> ",
+                    other.friend_code,
+                    Esc(&other.gamertag)
+                );
+            }
+        }
+        form += "</p>\n";
+    }
+    Ok(form + "</section>\n")
+}
+
+#[derive(Deserialize)]
+struct Pair {
+    #[serde(default)]
+    a: String,
+    #[serde(default)]
+    b: String,
+}
+
+/// Two players, by the friend codes of both, in the games both have played.
+async fn compare(
+    State(app): State<Arc<App>>,
+    Client(address): Client,
+    Params(pair): Params<Pair>,
+) -> Result<Response, Failed> {
+    shown("./", || {
+        app.limits.web.take(address)?;
+        let titles = &app.config.titles;
+        let core = app.core();
+        let (a, b) = (by_code(&core, &pair.a)?, by_code(&core, &pair.b)?);
+        if a.xuid == b.xuid {
+            return Err(ApiError::bad("same_player", "Comparing takes two players."));
+        }
+        let mut body = String::from("<section class=\"versus\">");
+        for user in [&a, &b] {
+            let _ = write!(
+                body,
+                "<a class=\"side {}\" href=\"u/{}\">{}<b>{}</b><span class=\"score\">{}<span class=\"g\">G</span></span></a>",
+                zone(core.db.profile(user.xuid)?.zone).0,
+                user.friend_code,
+                Gamerpic(core.hub.look(user.xuid).avatar_id),
+                Esc(&user.gamertag),
+                core.db.gamerscore(user.xuid)?
+            );
+        }
+        body += "</section>\n";
+
+        let theirs = core.db.recent_games(b.xuid, titles, false)?;
+        let mut common = core.db.recent_games(a.xuid, titles, false)?;
+        common.retain(|game| theirs.iter().any(|other| other.title_id == game.title_id));
+        if common.is_empty() {
+            body +=
+                "<section class=\"panel\"><p class=\"none\">They have not played the same game yet.</p></section>\n";
+        }
+        for game in common {
+            let id = game.title_id;
+            let (left, right) = (core.db.earned(a.xuid, id)?, core.db.earned(b.xuid, id)?);
+            let name = title_name(titles, id);
+            let sum = |earned: &EarnedMap| earned.values().map(|earned| earned.gamerscore).sum::<i64>();
+            let _ = writeln!(
+                body,
+                "<section class=\"panel\"><h2><a href=\"games/{id}\">{}</a></h2>\n<div class=\"wide\"><table class=\"compare\"><thead><tr><th>Achievement</th><th>{}<small>{} G</small></th><th>{}<small>{} G</small></th></tr></thead><tbody>",
+                Esc(&name),
+                Esc(&a.gamertag),
+                sum(&left),
+                Esc(&b.gamertag),
+                sum(&right)
+            );
+            for entry in entries(&core.db, id, titles.get(id), &[&left, &right], None)? {
+                let _ = write!(
+                    body,
+                    "<tr><td><b>{}</b><small>{} G &middot; {:.1}% of players</small></td>",
+                    Esc(&entry_name(&entry)),
+                    entry.gamerscore,
+                    entry.rarity_pct
+                );
+                for earned in [&left, &right] {
+                    let _ = match earned.get(&entry.id) {
+                        Some(earned) => write!(body, "<td class=\"good\">{}</td>", Day(earned.unlocked_at)),
+                        None => write!(body, "<td class=\"none\">Locked</td>"),
+                    };
+                }
+                body += "</tr>\n";
+            }
+            body += "</tbody></table></div></section>\n";
+        }
+        Ok((format!("{} and {}", a.gamertag, b.gamertag), body))
+    })
+}
+
+fn entry_name(entry: &Entry) -> String {
+    match &entry.name {
         Some(name) => name.clone(),
         None if entry.secret => "Secret achievement".into(),
         None => format!("Achievement {}", entry.id),
-    };
-    let mut item = format!("<li><div><b>{}</b>", Esc(&name));
+    }
+}
+
+/// `about` is HTML already.
+fn achievement(entry: &Entry, about: Option<&str>, worth: bool) -> String {
+    let mut item = format!("<li><div><b>{}</b>", Esc(&entry_name(entry)));
     if let Some(description) = entry.description.as_deref().filter(|description| !description.is_empty()) {
         let _ = write!(item, "<p>{}</p>", Esc(description));
     }
@@ -437,7 +648,8 @@ async fn game(
         }
         let name = title_name(titles, id);
         let mut body = format!(
-            "<section class=\"hero\"><h1>{}</h1><p class=\"none\"><code>{id}</code> &middot; {players} player{}</p></section>\n",
+            "<section class=\"hero game\">{}<div><h1>{}</h1><p class=\"none\"><code>{id}</code> &middot; {players} player{}</p></div></section>\n",
+            Tile(id, &name),
             Esc(&name),
             if players == 1 { "" } else { "s" }
         );
@@ -460,7 +672,7 @@ async fn game(
                 let _ = write!(body, "<a href=\"?board={board}#leaderboards\"{current}>{}</a> ", Esc(name));
             }
             body += "</nav>\n";
-            body += &board_table(&core, id, &boards.swap_remove(at).0)?;
+            body += &board_table(&app, &core, id, &boards.swap_remove(at).0)?;
             body += "</section>\n";
         }
 
@@ -477,7 +689,7 @@ async fn game(
     })
 }
 
-fn board_table(core: &Core, title: TitleId, board: &str) -> Result<String, ApiError> {
+fn board_table(app: &App, core: &Core, title: TitleId, board: &str) -> Result<String, ApiError> {
     let rows = match core.db.board(title, board)? {
         Some(board) => global_page(core, board, TOP, 0)?,
         None => Vec::new(),
@@ -494,7 +706,7 @@ fn board_table(core: &Core, title: TitleId, board: &str) -> Result<String, ApiEr
             "<tr><td>{}</td><td class=\"player\">{} {}</td><td><b>{}</b></td><td>{}</td></tr>",
             row.rank,
             Gamerpic(row.avatar_id),
-            Esc(&row.user.gamertag),
+            tag(app, "../", &row.user),
             row.score,
             Day(row.updated_at)
         );

@@ -86,6 +86,8 @@ friend_code = crockford_base32(top_40_bits(
 
    The XUID in the signed text is always the one derived from the **signing key**. The `xuid` in the response is the **account's**, which is another one on a linked device (below): use that everywhere else.
 
+   A server that took over the players of mw2-social can set `XENON_LIVE_MW2_AUTH=1`. It then also accepts signatures over the same text with `mw2-social-auth-v1` as its first line. New clients never sign that one.
+
 ### Linking Another Device
 
 A key never leaves its device, so a second device makes its own and links it to the account. XUID, friend code, friends, Gamerscore and saves are then the same on both. At most **8** devices per account.
@@ -452,7 +454,7 @@ Clients should branch on `error.code`, not `error.message`. Responses with `429`
 | `400`, `413`, `415`, `422` | `bad_request` | Malformed JSON, wrong content type, oversized body, or missing/invalid field types. |
 | `401` | `unauthorized` | Missing, invalid, or expired Bearer token; re-authenticate. |
 | `401` | `bad_signature` | Unknown/expired/reused nonce or invalid P-256 signature; request a new challenge. |
-| `403` | `not_leader`, `not_friends`, `bad_link_code`, `device_revoked`, `saves_disabled` | Not allowed, or not possible here. |
+| `403` | `not_leader`, `not_friends`, `bad_link_code`, `device_revoked`, `saves_disabled`, `read_only` | Not allowed, or not possible here. |
 | `404` | `not_found`, `unknown_achievement` | Resource does not exist or caller is not authorized to know it exists (private parties, blocked players). |
 | `408` | `too_slow` | A save took over 60 seconds to arrive. |
 | `409` | `xuid_taken`, `in_party`, `party_full`, `no_party`, `friends_full`, `requests_full`, `blocked`, `key_in_use`, `devices_full`, `last_device`, `titles_full`, `achievements_full`, `boards_full`, `scores_full`, `mode_conflict`, `inbox_full`, `version_conflict`, `saves_full` | State conflict or capacity limit reached. |
@@ -508,18 +510,23 @@ Off unless `XENON_LIVE_PUBLIC_WEB=1`. Plain HTML from the same binary, without c
 
 | Path | Shows |
 |---|---|
-| `/` | Whether the server is up, players online, open lobbies, games, and a field for a friend code. |
+| `/` | Whether the server is up, players online, open lobbies, recent players, games, and a field for a friend code. |
 | `/u/{friend_code}` | A player's public card: gamertag, zone, motto, bio, Gamerscore, recent games and achievements. |
+| `/compare?a={friend_code}&b={friend_code}` | The achievements of two players side by side, in the games both have among their recent ones. |
 | `/games/{title_id}` | A game's lobbies, achievements with rarity, and top 25 (`?board=` for another leaderboard). |
 
 The pages show no presence, friends, private lobbies or join data. A player who appears offline is not betrayed by them. Turning them on makes cards readable by anyone who has the friend code, without signing in.
+
+"Recent players" are the last ones whose score a leaderboard took since the server started, by name and with the day: no more than the leaderboard shows. Friend codes are in no list.
+
+`xenon-live --demo` serves these pages with made-up players, from memory. It answers everything but `GET` and `HEAD` with `403 read_only`, and is the only server whose lists link to the cards.
 
 ---
 
 ## 9. Security & Privacy Model
 
 - **Persisted in SQLite:** `xuid`, public keys with their device labels and the time they were added, `friend_code`, `gamertag`, motto, bio, avatar number, zone, appearance, and when the account was made; friendships, friend requests, blocks; parties and party memberships; per title, when it was last played; achievements and scores with their times; the last 50 players met; messages for up to 7 days, readable by the operator; saves, as ciphertext; `meta.token_key`.
-- **In memory only:** Active WebSockets, live presence, lobbies, pairing codes, pending invitations, auth nonces, rate-limit buckets.
+- **In memory only:** Active WebSockets, live presence, lobbies, pairing codes, pending invitations, auth nonces, rate-limit buckets, and who last set a score.
 - **Never stored or logged:** Real names, emails, passwords, client IP addresses, session blobs of presence and lobbies, or a history of when someone was online.
 - **Blocks are silent and work both ways:** A blocked player is not told, and disappears from leaderboards, lobbies and recent players as the blocker does for them.
 - **Reverse-proxy trust assumption:** `xenon-live` reads the last address in `X-Forwarded-For` (falling back to the TCP peer address) for per-IP rate limiting. Deploy it strictly on loopback (`127.0.0.1`) behind a reverse proxy that overwrites any client-supplied `X-Forwarded-For` header.

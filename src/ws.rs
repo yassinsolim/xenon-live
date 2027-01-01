@@ -1,7 +1,7 @@
 //! Who is connected, what they are playing and what they are told.
 
 use std::{
-    collections::HashMap,
+    collections::{HashMap, VecDeque},
     sync::Arc,
     time::{Duration, Instant},
 };
@@ -25,7 +25,7 @@ use crate::{
     limit::Bucket,
     models::{
         Appearance, FriendsView, FromClient, InviteTo, InviteView, LeftReason, PartyEvent, PartyView, Player, Presence,
-        Push, Status, User, Xuid,
+        Push, Status, TitleId, User, Xuid,
     },
 };
 
@@ -39,6 +39,8 @@ const QUEUE: usize = 64;
 const MESSAGE_MAX: usize = 4096;
 const INVITES_PER_USER: usize = 20;
 const SEND_TIMEOUT: Duration = Duration::from_secs(10);
+/// The players the web pages may show as the last ones on a leaderboard.
+const SCORED: usize = 32;
 
 struct Socket {
     id: u64,
@@ -64,6 +66,14 @@ pub struct Look {
     pub appearance: Appearance,
 }
 
+/// A score that a leaderboard took, for the web pages to tell who played last.
+#[derive(Clone, Copy, Debug)]
+pub struct Scored {
+    pub who: Xuid,
+    pub title: TitleId,
+    pub at: i64,
+}
+
 pub struct Hub {
     sockets: HashMap<Xuid, Vec<Socket>>,
     invites: HashMap<Xuid, Vec<Invite>>,
@@ -74,6 +84,8 @@ pub struct Hub {
     started: Instant,
     invite_ttl: Duration,
     order: u64,
+    /// The last first, each player once. Nothing of it is stored.
+    scored: VecDeque<Scored>,
 }
 
 impl Hub {
@@ -86,6 +98,7 @@ impl Hub {
             started: Instant::now(),
             invite_ttl,
             order: 0,
+            scored: VecDeque::new(),
         }
     }
 
@@ -108,6 +121,25 @@ impl Hub {
 
     pub fn online(&self) -> usize {
         self.sockets.len()
+    }
+
+    /// Notes who a leaderboard took a score of: no more than it shows itself.
+    pub fn scored(&mut self, one: Scored) {
+        if !self.hides(one.who) {
+            self.scored.retain(|other| other.who != one.who);
+            self.scored.push_front(one);
+            self.scored.truncate(SCORED);
+        }
+    }
+
+    pub fn scorers(&self) -> impl Iterator<Item = &Scored> {
+        self.scored.iter().filter(|one| !self.hides(one.who))
+    }
+
+    /// Makes a player of the showcase look connected.
+    pub(crate) fn pretend(&mut self, who: Xuid) {
+        let id = self.next();
+        self.sockets.entry(who).or_default().push(Socket { id, key: 0, queue: None, presence: None });
     }
 
     fn next(&mut self) -> u64 {

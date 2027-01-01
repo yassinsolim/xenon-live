@@ -88,3 +88,89 @@ async fn a_motto_of_the_very_greatest_length_is_shown() {
     // the page is of.
     assert!(card.contains("friend-code"));
 }
+
+#[tokio::test]
+async fn two_cards_are_compared_and_only_codes_that_were_given_are_shown() {
+    let server = Server::with(|config| {
+        config.web = true;
+        config.web_rate = free();
+    })
+    .await;
+    let (a, b) = (server.player("Alpha").await, server.player("Beta").await);
+    for (player, id) in [(&a, 1), (&a, 2), (&b, 2)] {
+        let unlock = json!({ "title_id": TITLE_A, "id": id, "gamerscore": 10 });
+        assert_eq!(player.send(&server, Method::POST, "/v1/achievements/unlock", unlock).await.0, StatusCode::OK);
+    }
+    let (status, _, both) = page(&server, &format!("/compare?a={}&b={}", a.code, b.code.to_lowercase())).await;
+    assert_eq!(status, 200);
+    assert!(both.contains("Alpha") && both.contains("Beta"));
+    assert_eq!(both.matches("class=\"good\"").count(), 3);
+    assert_eq!(both.matches("Locked").count(), 1);
+    assert_eq!(page(&server, &format!("/compare?a={0}&b={0}", a.code)).await.0, 400);
+    assert_eq!(page(&server, &format!("/compare?a={}&b=0000-0000", a.code)).await.0, 404);
+    assert_eq!(page(&server, "/compare").await.0, 400);
+
+    // Who set a score is listed by name; the friend code stays theirs to give.
+    let path = format!("/v1/leaderboards/{TITLE_A}/wins");
+    assert!(!page(&server, "/").await.2.contains("Alpha"));
+    let (status, answer) = a.send(&server, Method::POST, &path, json!({ "score": 5 })).await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+    let home = page(&server, "/").await.2;
+    assert!(home.contains("Alpha") && !home.contains(&a.code));
+    patch(&a, &server, json!({ "appearance": "appear_offline" })).await;
+    assert!(!page(&server, "/").await.2.contains("Alpha"));
+}
+
+#[tokio::test]
+async fn the_showcase_can_only_be_looked_at() {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let root = format!("http://{}", listener.local_addr().unwrap());
+    let service = router(xenon_live::demo::app().unwrap()).into_make_service_with_connect_info::<SocketAddr>();
+    let serve = tokio::spawn(async move { axum::serve(listener, service).await.unwrap() });
+    let http = reqwest::Client::new();
+    // Every link of every page leads to a page.
+    let mut pages = vec![format!("{root}/")];
+    let mut at = 0;
+    while at < pages.len() {
+        let answer = http.get(&pages[at]).send().await.unwrap();
+        assert_eq!(answer.status(), StatusCode::OK, "{}", pages[at]);
+        let from = answer.url().clone();
+        for link in answer.text().await.unwrap().split("<a ").skip(1) {
+            let href = link.split("href=\"").nth(1).unwrap().split('"').next().unwrap().replace("&amp;", "&");
+            let mut to = from.join(&href).unwrap();
+            to.set_fragment(None);
+            if !pages.contains(&to.to_string()) {
+                pages.push(to.to_string());
+            }
+        }
+        at += 1;
+    }
+    assert!(pages.len() > 8 + 3, "{pages:?}");
+    for path in ["/v1/auth/challenge", "/v1/auth/verify", "/v1/achievements/unlock"] {
+        let answer = http.post(format!("{root}{path}")).json(&json!({})).send().await.unwrap();
+        assert_eq!(answer.status(), StatusCode::FORBIDDEN, "{path}");
+    }
+    serve.abort();
+}
+
+#[tokio::test]
+async fn the_clients_of_mw2_social_sign_in_only_where_they_may() {
+    for allowed in [false, true] {
+        let server = Server::with(|config| config.mw2_auth = allowed).await;
+        let player = Player::new();
+        let sign = |message: String| {
+            let signature: Signature = player.key.sign(message.as_bytes());
+            hex::encode(signature.to_bytes())
+        };
+        let xuid = player.expected_xuid();
+        let key = hex::encode(player.public_key(false));
+        let nonce = server.nonce().await;
+        let old = sign(format!("mw2-social-auth-v1\n{AUDIENCE}\n{nonce}\n{xuid}"));
+        let (status, body) = server.verify(&nonce, &key, &old).await;
+        assert_eq!(status == StatusCode::OK, allowed, "{body}");
+        // For another server, it is good for nothing.
+        let nonce = server.nonce().await;
+        let elsewhere = sign(format!("mw2-social-auth-v1\nelsewhere.test\n{nonce}\n{xuid}"));
+        assert_ne!(server.verify(&nonce, &key, &elsewhere).await.0, StatusCode::OK);
+    }
+}

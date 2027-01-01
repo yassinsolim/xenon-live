@@ -2,3 +2,8 @@
 *.db
 *.db-wal
 *.db-shm
+__pycache__/
+.build/
+.gradle/
+.kotlin/
+/sdk/kotlin/build/

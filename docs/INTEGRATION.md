@@ -2,12 +2,40 @@
 
 For authors of Xbox 360 recompilations and homebrew ports. You need a server (see [Hosting it](../README.md#hosting-it), or run one on your PC) and a port that builds.
 
+**In a hurry?** [Five minutes](#five-minutes-from-nothing-to-an-achievement) get a server and an achievement going. The rest explains it.
+
 1. [How it fits together](#1-how-it-fits-together)
-2. [Pick your platform](#2-pick-your-platform): [PC](#windows-linux-and-macos), [Android](#android), [Switch](#nintendo-switch), [iOS](#ios), [your own transport](#a-transport-of-your-own)
+2. [Pick your platform](#2-pick-your-platform): [PC](#windows-linux-and-macos), [Android](#android), [Switch](#nintendo-switch), [iOS and macOS](#ios-and-macos), [your own transport](#a-transport-of-your-own)
 3. [Use it in the game](#3-use-it-in-the-game)
 4. [XenonRecomp: let the game's own calls do it](#4-xenonrecomp-let-the-games-own-calls-do-it)
 5. [Describe your game to the server](#5-describe-your-game-to-the-server)
 6. [Before you release](#6-before-you-release)
+
+## Five minutes: from nothing to an achievement
+
+**1. A server on your PC**, with its web pages:
+
+```bash
+git clone https://github.com/yassinsolim/xenon-live && cd xenon-live
+XENON_LIVE_AUDIENCE=localhost XENON_LIVE_PUBLIC_WEB=1 docker compose up -d --build
+curl -fsS http://127.0.0.1:3078/health
+```
+
+In PowerShell, set the variables first: `$env:XENON_LIVE_AUDIENCE="localhost"; $env:XENON_LIVE_PUBLIC_WEB="1"`. For a phone or a console to reach it, it needs [a host name and TLS](../README.md#hosting-it).
+
+**2. A client in your game.** Take your platform's: [PC](#windows-linux-and-macos), [Android](#android), [Switch](#nintendo-switch), [iOS and macOS](#ios-and-macos).
+
+**3. What the game has to say.** In a XenonRecomp port, [the bridge](#4-xenonrecomp-let-the-games-own-calls-do-it) takes it from the game's own XAM calls. Anywhere else, or for what the game never had, it is a call each:
+
+| | C++ | In the protocol |
+|---|---|---|
+| Profile | `client.profile(done);` | `GET /v1/profile` |
+| Achievement | `client.unlock(TITLE, 1);` | `POST /v1/achievements/unlock` |
+| Leaderboard | `client.submit_score(TITLE, "lap.harbor", 83'214, "", "", done);` | `POST /v1/leaderboards/{title_id}/{board_id}` |
+| Lobby | `client.open_lobby(options, done);` | `POST /v1/lobbies` |
+| Cloud save | `client.put_save(TITLE, "slot1", data, nonce, version, done);` | `PUT /v1/saves/{title_id}/{slot}` |
+
+**4. Look at it.** Start the game, unlock something, and open <http://127.0.0.1:3078/> with the friend code that the client got when it signed in.
 
 ## 1. How it fits together
 
@@ -67,6 +95,11 @@ The transport must outlive the client: declare it first. Try it without your gam
 
 ### Android
 
+There are two ways, and a game takes one of them: two clients would sign in twice.
+
+- **The C++ client**, for a game that is native code and for the [XenonRecomp bridge](#4-xenonrecomp-let-the-games-own-calls-do-it): the steps below.
+- **The Kotlin client**, if the menus are Android's or the game is in Kotlin: [next section](#android-in-kotlin).
+
 Files: [`sdk/examples/android`](../sdk/examples/android). The key is in the Android Keystore; HTTP and the WebSocket are OkHttp's.
 
 1. In the `CMakeLists.txt` of the native code:
@@ -114,9 +147,66 @@ If the app is minified, keep the class and its native methods: `-keep class org.
 
 A Keystore key does not leave the device and goes when the app is uninstalled. Offer [linking a device](#the-same-account-on-another-device), so that players do not lose their account with it.
 
+#### Android, in Kotlin
+
+[`sdk/kotlin`](../sdk/kotlin) is a client of its own, with OkHttp as its only dependency. Android 8 (API 26) or newer.
+
+1. Compile its sources with the app's:
+
+   ```kotlin
+   android {
+       sourceSets["main"].kotlin.srcDirs(
+           "../xenon-live/sdk/kotlin/src/main/kotlin",
+           "../xenon-live/sdk/kotlin/src/android/kotlin", // the key in the Keystore
+       )
+   }
+   dependencies {
+       implementation("com.squareup.okhttp3:okhttp:4.12.0")
+   }
+   ```
+
+   The app needs the permission `android.permission.INTERNET`.
+
+2. In the activity:
+
+   ```kotlin
+   val live = XenonLiveClient(url, audience, KeystoreKey(), filesDir, mainExecutor) { event -> // mainExecutor: API 28
+       if (event is XenonLiveEvent.AchievementsUnlocked) event.unlocked.forEach(::showToast)
+   }
+   live.start()
+   live.unlock(TITLE, 1) // kept until the server has it
+   ```
+
+   `start`, `unlock`, `setPresence` and `close` return at once. The others, such as `live.friends()` or `live.leaderboard(TITLE, "lap.harbor")`, wait for the answer and throw an `IOException`: call them on another thread.
+
+3. For the game's native code, add [`sdk/kotlin/jni`](../sdk/kotlin/jni) with `add_subdirectory`, link `xenon_live_jni`, and make a `NativeBridge(live)` once the library is loaded. [`xenon_live_jni.h`](../sdk/kotlin/jni/xenon_live_jni.h) has the calls for unlocks, scores, presence and the server's frames.
+
+Cloud saves are encrypted by `SaveCipher`, in the same format as the other SDKs.
+
 ### Nintendo Switch
 
-Files: [`sdk/examples/switch`](../sdk/examples/switch) and [`sdk/examples/common`](../sdk/examples/common). Needs devkitPro with `switch-dev`, `switch-curl` and `switch-mbedtls`. The transport is the one of the PC, with mbedTLS for the key.
+Files: [`sdk/switch`](../sdk/switch). Needs devkitPro with `switch-dev`, `switch-curl` and `switch-mbedtls`. HTTP and the WebSocket are libcurl's, the key is mbedTLS's, in a file on the SD card.
+
+1. In the port's `CMakeLists.txt`:
+
+   ```cmake
+   add_subdirectory(xenon-live/sdk/switch xenon_live)
+   target_link_libraries(my_game PRIVATE xenon_live::nx)
+   ```
+
+2. On the thread of the game:
+
+   ```cpp
+   #include "xenon_live_nx.hpp"
+
+   xenon_live::nx::Live live({url, audience, "sdmc:/switch/my-game"}, on_event);
+   live.client().unlock(TITLE, 1);
+   // each frame: live.update();
+   ```
+
+It starts the sockets, unless the port did, and signs in as soon as the console is on the internet. In airplane mode, unlocks wait on the SD card.
+
+[`sdk/examples/switch`](../sdk/examples/switch) is a whole program:
 
 ```bash
 cmake -S sdk/examples/switch -B build -DCMAKE_TOOLCHAIN_FILE=$DEVKITPRO/cmake/Switch.cmake \
@@ -124,31 +214,42 @@ cmake -S sdk/examples/switch -B build -DCMAKE_TOOLCHAIN_FILE=$DEVKITPRO/cmake/Sw
 cmake --build build   # xenon_live_switch.nro
 ```
 
-In your port, compile `common/curl_transport.cpp` and `switch/keys_mbedtls.cpp`, link the libraries that the example's `CMakeLists.txt` links, and use the code for the PC. [`main.cpp`](../sdk/examples/switch/main.cpp) shows what the console needs around it, such as starting the sockets service. Keep the folder on the SD card in your port's own directory.
-
 Run it with full memory, by holding R while a game starts, rather than from the album applet.
 
-### iOS
+### iOS and macOS
 
-Files: [`sdk/examples/ios`](../sdk/examples/ios). iOS 15 or newer. The key is in the Secure Enclave; HTTP and the WebSocket are `URLSession`'s.
+A Swift package: iOS 15 or macOS 12, and nothing else. The key is in the Secure Enclave; HTTP and the WebSocket are `URLSession`'s.
 
-1. Add `sdk/src/xenon_live.c` and `sdk/examples/ios/XenonLive.swift` to the target.
-2. Add `sdk/examples/ios` to **Import Paths** (`SWIFT_INCLUDE_PATHS`), which makes the C header the module `CXenonLive`, and `sdk/include` to **Header Search Paths**.
-3. On the main thread:
+1. In Xcode, **File > Add Package Dependencies** with `https://github.com/yassinsolim/xenon-live`, or in a `Package.swift`:
 
    ```swift
-   let live = try XenonLive(url: "https://social.example.com/social", audience: "social.example.com")
-   live.onEvent = { event in /* event.type is XL_EVENT_… */ }
+   .package(url: "https://github.com/yassinsolim/xenon-live", branch: "main")
+   // and in the target: .product(name: "XenonLive", package: "xenon-live")
+   ```
+
+2. On the main thread:
+
+   ```swift
+   import XenonLive
+
+   let live = try XenonLiveClient(url: "https://social.example.com/social", audience: "social.example.com")
+   let toasts = AchievementToasts()
+   live.onEvent = { event in
+       if case .achievements(let unlocks) = event { toasts.show(unlocks) }
+   }
    live.start()
 
    try live.unlock(title: 0x58455042, achievement: 1)
-   let friends = try await live.request("GET", "/v1/friends") // JSON, as in PROTOCOL.md
+   let friends = try await live.friends().friends
+   let card = try await live.gamerCard(of: "7K3Q-M0X1")
 
-   live.poll()  // once a frame, or from a timer
-   live.close() // when done with it
+   live.poll()    // once a frame, or from a timer
+   live.close()   // when done with it
    ```
 
-`live.client` is the `xl_client *` for all other functions of `xenon_live.h`. A game in C++ can also take the C++ client and write the transport in Objective-C++.
+3. In SwiftUI, `GameView().achievementToasts(toasts)` shows "Achievement unlocked" over the game.
+
+Saves are encrypted for you: `putSave` and `save` take a `SaveCipher`, whose key `SaveCipher.load()` keeps in the keychain. `live.client` is the `xl_client *` for the functions of `xenon_live.h` that have none in Swift. A game in C++ can also take the C++ client and write the transport in Objective-C++.
 
 ### A transport of your own
 

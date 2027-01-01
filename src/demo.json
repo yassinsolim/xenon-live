@@ -1,0 +1,344 @@
+{
+  "titles": [
+    {
+      "title_id": "58450d01",
+      "title_name": "Harbor Rush",
+      "achievements": [
+        {"id": 1, "name": "Green Light", "description": "Finish your first race.", "gamerscore": 10},
+        {
+          "id": 2,
+          "name": "Clean Sheet",
+          "description": "Win a race without touching another car.",
+          "gamerscore": 40
+        },
+        {"id": 3, "name": "Night Shift", "description": "Win five races after sunset.", "gamerscore": 25},
+        {"id": 4, "name": "World Tour", "description": "Win a race on every track.", "gamerscore": 100},
+        {"id": 5, "name": "Sideways", "description": "Drift for 500 meters without a break.", "gamerscore": 50},
+        {"id": 6, "name": "Full Grid", "description": "Finish a race against 7 other players.", "gamerscore": 30},
+        {
+          "id": 7,
+          "name": "Ghost in the Mirror",
+          "description": "Beat the developers' ghost at the harbor.",
+          "gamerscore": 75
+        },
+        {
+          "id": 8,
+          "name": "The Long Way Round",
+          "description": "Drive a whole lap in reverse.",
+          "gamerscore": 25,
+          "secret": true
+        }
+      ],
+      "leaderboards": [
+        {"id": "lap.harbor", "name": "Harbor: best lap (ms)", "mode": "best_low"},
+        {"id": "career.points", "name": "Career points", "mode": "best_high"}
+      ]
+    },
+    {
+      "title_id": "58450d02",
+      "title_name": "Starfall Arena",
+      "achievements": [
+        {"id": 1, "name": "First Contact", "description": "Win a match.", "gamerscore": 10},
+        {
+          "id": 2,
+          "name": "Gravity Well",
+          "description": "Win a round without leaving the ground.",
+          "gamerscore": 30
+        },
+        {
+          "id": 3,
+          "name": "Triple Eclipse",
+          "description": "Defeat three opponents within four seconds.",
+          "gamerscore": 50
+        },
+        {
+          "id": 4,
+          "name": "Last One Standing",
+          "description": "Win a round with your whole team down.",
+          "gamerscore": 60
+        },
+        {"id": 5, "name": "Orbital", "description": "Reach wave 30 in Siege.", "gamerscore": 90},
+        {"id": 6, "name": "Good Company", "description": "Play 50 matches in a party.", "gamerscore": 40},
+        {"id": 7, "name": "Untouchable", "description": "Win a match without being hit.", "gamerscore": 150},
+        {
+          "id": 8,
+          "name": "Dark Side",
+          "description": "Find the door on the far side of the moon.",
+          "gamerscore": 20,
+          "secret": true
+        }
+      ],
+      "leaderboards": [
+        {"id": "wins", "name": "Wins", "mode": "best_high"},
+        {"id": "siege.wave", "name": "Siege: highest wave", "mode": "best_high"}
+      ]
+    },
+    {
+      "title_id": "58450d03",
+      "title_name": "Hollow Keep",
+      "achievements": [
+        {"id": 1, "name": "Candlelight", "description": "Light the first beacon.", "gamerscore": 10},
+        {"id": 2, "name": "Locksmith", "description": "Open 50 chests.", "gamerscore": 25},
+        {"id": 3, "name": "Cartographer", "description": "Uncover the whole map.", "gamerscore": 80},
+        {
+          "id": 4,
+          "name": "Pacifist",
+          "description": "Reach the gate without drawing your sword.",
+          "gamerscore": 100
+        },
+        {"id": 5, "name": "The Bell Tolls", "description": "Defeat the Bell Warden.", "gamerscore": 60},
+        {"id": 6, "name": "Deathless", "description": "Finish the game without falling once.", "gamerscore": 200},
+        {
+          "id": 7,
+          "name": "Who Is There?",
+          "description": "Knock on the door that is not there.",
+          "gamerscore": 15,
+          "secret": true
+        }
+      ],
+      "leaderboards": [{"id": "any.percent", "name": "Speedrun, any% (ms)", "mode": "best_low"}]
+    }
+  ],
+  "players": [
+    {
+      "gamertag": "NightHarbor",
+      "friend_code": "H4RB-0R77",
+      "motto": "Last one to brake",
+      "bio": "Racing since the first console in the family. Always up for a full grid.",
+      "avatar_id": 7,
+      "zone": "pro",
+      "online": true,
+      "days": 412,
+      "played": [
+        {
+          "title_id": "58450d01",
+          "hours_ago": 1,
+          "unlocked": [1, 3, 2, 8, 6, 5, 4, 7],
+          "scores": [["lap.harbor", 81007], ["career.points", 184320]]
+        },
+        {
+          "title_id": "58450d02",
+          "hours_ago": 30,
+          "unlocked": [1, 2, 6],
+          "scores": [["wins", 61], ["siege.wave", 14]]
+        },
+        {"title_id": "58450d03", "hours_ago": 200, "unlocked": [1, 2], "scores": []}
+      ]
+    },
+    {
+      "gamertag": "Vexa Prime",
+      "friend_code": "VEXA-2077",
+      "motto": "Wave 30 or bust",
+      "bio": "Siege every evening, bring a mic.",
+      "avatar_id": 42,
+      "zone": "underground",
+      "online": true,
+      "days": 388,
+      "played": [
+        {
+          "title_id": "58450d02",
+          "hours_ago": 0,
+          "unlocked": [1, 2, 3, 6, 4, 5, 7],
+          "scores": [["wins", 412], ["siege.wave", 34]]
+        },
+        {
+          "title_id": "58450d01",
+          "hours_ago": 52,
+          "unlocked": [1, 2, 6],
+          "scores": [["lap.harbor", 86550], ["career.points", 40210]]
+        }
+      ]
+    },
+    {
+      "gamertag": "Lantern Fox",
+      "friend_code": "F0XY-1AN7",
+      "motto": "Quietly finding every secret",
+      "bio": "Maps, doors, and doors that are not there.",
+      "avatar_id": 118,
+      "zone": "recreation",
+      "online": false,
+      "days": 301,
+      "played": [
+        {
+          "title_id": "58450d03",
+          "hours_ago": 20,
+          "unlocked": [1, 2, 7, 3, 5, 4],
+          "scores": [["any.percent", 5412330]]
+        },
+        {"title_id": "58450d01", "hours_ago": 300, "unlocked": [1], "scores": [["lap.harbor", 97210]]}
+      ]
+    },
+    {
+      "gamertag": "Otto Drift",
+      "friend_code": "0TT0-DR1F",
+      "motto": "Sideways is forwards",
+      "bio": "",
+      "avatar_id": 201,
+      "zone": "recreation",
+      "online": true,
+      "days": 250,
+      "played": [
+        {
+          "title_id": "58450d01",
+          "hours_ago": 3,
+          "unlocked": [1, 2, 5, 6, 3],
+          "scores": [["lap.harbor", 82641], ["career.points", 120400]]
+        },
+        {"title_id": "58450d02", "hours_ago": 90, "unlocked": [1], "scores": [["wins", 12]]}
+      ]
+    },
+    {
+      "gamertag": "MiraWins",
+      "friend_code": "M1RA-W1NS",
+      "motto": "Good games only",
+      "bio": "Plays with her kids on the Switch and alone on the phone.",
+      "avatar_id": 77,
+      "zone": "family",
+      "online": false,
+      "days": 190,
+      "played": [
+        {
+          "title_id": "58450d02",
+          "hours_ago": 8,
+          "unlocked": [1, 6, 2],
+          "scores": [["wins", 97], ["siege.wave", 19]]
+        },
+        {"title_id": "58450d03", "hours_ago": 70, "unlocked": [1, 2, 5], "scores": [["any.percent", 7120000]]}
+      ]
+    },
+    {
+      "gamertag": "Deathless Dan",
+      "friend_code": "DEAD-1355",
+      "motto": "No hits, no excuses",
+      "bio": "Any% and all bosses.",
+      "avatar_id": 15,
+      "zone": "pro",
+      "online": true,
+      "days": 144,
+      "played": [
+        {
+          "title_id": "58450d03",
+          "hours_ago": 2,
+          "unlocked": [1, 2, 5, 4, 3, 6],
+          "scores": [["any.percent", 4388120]]
+        },
+        {
+          "title_id": "58450d02",
+          "hours_ago": 40,
+          "unlocked": [1, 2, 3],
+          "scores": [["wins", 150], ["siege.wave", 27]]
+        }
+      ]
+    },
+    {
+      "gamertag": "Kilo-9",
+      "friend_code": "K110-9999",
+      "motto": "brb",
+      "bio": "",
+      "avatar_id": 233,
+      "zone": "underground",
+      "online": true,
+      "days": 61,
+      "played": [
+        {
+          "title_id": "58450d02",
+          "hours_ago": 1,
+          "unlocked": [1, 3, 2],
+          "scores": [["wins", 203], ["siege.wave", 22]]
+        },
+        {
+          "title_id": "58450d01",
+          "hours_ago": 15,
+          "unlocked": [1, 6],
+          "scores": [["lap.harbor", 84902], ["career.points", 33150]]
+        }
+      ]
+    },
+    {
+      "gamertag": "PixelPeony",
+      "friend_code": "PEN7-P1NK",
+      "motto": "New here, say hi",
+      "bio": "",
+      "avatar_id": 150,
+      "zone": "recreation",
+      "online": false,
+      "days": 6,
+      "played": [
+        {
+          "title_id": "58450d01",
+          "hours_ago": 26,
+          "unlocked": [1],
+          "scores": [["lap.harbor", 101330], ["career.points", 2100]]
+        },
+        {"title_id": "58450d03", "hours_ago": 28, "unlocked": [1], "scores": []}
+      ]
+    }
+  ],
+  "lobbies": [
+    {
+      "host": 5,
+      "title_id": "58450d02",
+      "network_version": 1,
+      "mode": "Siege",
+      "map": "Mare Nubium",
+      "region": "eu",
+      "label": "",
+      "players": 3,
+      "max_players": 4,
+      "joinable": true,
+      "join_token": "demo"
+    },
+    {
+      "host": 3,
+      "title_id": "58450d01",
+      "network_version": 1,
+      "mode": "Drift",
+      "map": "Old Town",
+      "region": "us",
+      "label": "Drift school",
+      "players": 4,
+      "max_players": 8,
+      "joinable": true,
+      "join_token": "demo"
+    },
+    {
+      "host": 6,
+      "title_id": "58450d02",
+      "network_version": 1,
+      "mode": "Team Battle",
+      "map": "Relay Station",
+      "region": "us",
+      "label": "Friday night",
+      "players": 8,
+      "max_players": 12,
+      "joinable": true,
+      "join_token": "demo"
+    },
+    {
+      "host": 1,
+      "title_id": "58450d02",
+      "network_version": 1,
+      "mode": "Siege",
+      "map": "Copernicus",
+      "region": "eu",
+      "label": "Wave 30 or bust",
+      "players": 4,
+      "max_players": 4,
+      "joinable": false,
+      "join_token": "demo"
+    },
+    {
+      "host": 0,
+      "title_id": "58450d01",
+      "network_version": 1,
+      "mode": "Race",
+      "map": "Harbor",
+      "region": "eu",
+      "label": "Full grid wanted",
+      "players": 6,
+      "max_players": 8,
+      "joinable": true,
+      "join_token": "demo"
+    }
+  ]
+}

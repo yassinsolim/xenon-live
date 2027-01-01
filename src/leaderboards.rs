@@ -19,6 +19,7 @@ use crate::{
     models::{TitleId, User, Xuid, check_name},
     now,
     titles::Titles,
+    ws::Scored,
 };
 
 /// 2^53 - 1: what a JSON number holds exactly in every client.
@@ -48,7 +49,7 @@ impl Mode {
     const ALL: [Self; 4] = [Self::BestHigh, Self::BestLow, Self::Replace, Self::Increment];
 
     /// A score as it is stored, so that the best is the least; and back.
-    fn place(self, score: i64) -> i64 {
+    pub(crate) fn place(self, score: i64) -> i64 {
         if self == Self::BestLow { score } else { -score }
     }
 }
@@ -112,7 +113,7 @@ impl Db {
             .collect()
     }
 
-    fn add_board(&self, title: TitleId, name: &str, mode: Mode) -> DbResult<Board> {
+    pub(crate) fn add_board(&self, title: TitleId, name: &str, mode: Mode) -> DbResult<Board> {
         self.conn.execute(
             "INSERT INTO boards (title_id, name, mode) VALUES (?1, ?2, ?3)",
             params![title.0, name, mode as u8],
@@ -127,13 +128,20 @@ impl Db {
             .optional()
     }
 
-    fn set_score(&self, board: Board, who: Xuid, place: i64, stats: Option<&str>) -> DbResult<()> {
+    pub(crate) fn set_score(
+        &self,
+        board: Board,
+        who: Xuid,
+        place: i64,
+        updated_at: i64,
+        stats: Option<&str>,
+    ) -> DbResult<()> {
         self.conn
             .prepare_cached(
                 "INSERT INTO scores (board, xuid, place, updated_at, stats) VALUES (?1, ?2, ?3, ?4, ?5)
                  ON CONFLICT DO UPDATE SET place = ?3, updated_at = ?4, stats = ?5",
             )?
-            .execute(params![board.id, key(who), place, now(), stats])
+            .execute(params![board.id, key(who), place, updated_at, stats])
             .map(drop)
     }
 
@@ -308,7 +316,9 @@ pub async fn submit(
     let better = old.is_none_or(|old| place < old);
     let updated = better || matches!(mode, Mode::Replace | Mode::Increment);
     if updated {
-        core.db.set_score(board, who, place, stats.as_deref())?;
+        let at = now();
+        core.db.set_score(board, who, place, at, stats.as_deref())?;
+        core.hub.scored(Scored { who, title: title_id, at });
     }
     let stands = if updated { place } else { old.unwrap_or(place) };
     Ok(Json(Submitted {

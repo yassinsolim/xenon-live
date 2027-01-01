@@ -1,0 +1,5 @@
+// The C header as a module of Swift. xenon_live.hpp is for C++ and not in it.
+module CXenonLive {
+    header "xenon_live.h"
+    export *
+}

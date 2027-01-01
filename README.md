@@ -26,8 +26,19 @@ xenon-live is not affiliated with Microsoft or Xbox. There is no code or art of 
 | **Lobbies** | A browser with filters, and 8-character codes for private lobbies. Kept in memory and gone 45 seconds after the host is. |
 | **Recent players and messages** | The last 50 players met, and short messages between friends that are deleted after 7 days. |
 | **Cloud saves** | Encrypted by the game before they leave the device. Up to 2 MiB per slot and 16 MiB per player, with conflict detection. |
-| **Web pages** | Optional: server status, shareable gamer cards, and leaderboards. No cookies, nothing loaded from elsewhere. |
-| **SDK** | C11 and C++20 without dependencies, the XAM bridge, and working transports for the six platforms. |
+| **Web pages** | Optional: gamer cards to share, two players' achievements side by side, open lobbies, recent players and leaderboards. No cookies, nothing loaded from elsewhere. |
+| **SDK** | C11 and C++20 without dependencies, the XAM bridge, libraries for [Kotlin](sdk/kotlin), [Swift](sdk/swift) and [Switch](sdk/switch), and working transports for the six platforms. |
+
+## Have a look
+
+The web pages with made-up games and players, in memory and read-only:
+
+```bash
+docker build -t xenon-live . && docker run --rm -p 127.0.0.1:3078:3078 xenon-live --demo
+# or, with Rust: cargo run --release --locked -- --demo
+```
+
+Then open <http://127.0.0.1:3078/>.
 
 ## Quickstart
 
@@ -66,7 +77,7 @@ add_subdirectory(xenon-live/sdk)
 target_link_libraries(my_game PRIVATE xenon_live::xenon_live)
 ```
 
-The SDK does the protocol, and your port lends it HTTP, a WebSocket and a key. [`sdk/examples`](sdk/examples) has that part for every platform. On a PC, where it uses libcurl and OpenSSL:
+The SDK does the protocol, and your port lends it HTTP, a WebSocket and a key. [`sdk/examples`](sdk/examples) has that part for PC and Android, [`sdk/switch`](sdk/switch) for Switch and [`sdk/swift`](sdk/swift) for iOS and macOS. On a PC, where it uses libcurl and OpenSSL:
 
 ```cpp
 #include "curl_transport.hpp"
@@ -105,6 +116,7 @@ Environment variables, all optional. The on/off ones take `1` or `0`.
 | `XENON_LIVE_TITLES_DIR` | none | The folder of [title manifests](examples/titles/README.md). |
 | `XENON_LIVE_PUBLIC_WEB` | `0` | `1` turns on the web pages. Anyone with a friend code can then see that player's card. |
 | `XENON_LIVE_SAVES_ENABLED` | `1` | `0` turns off cloud saves. |
+| `XENON_LIVE_MW2_AUTH` | `0` | `1` also accepts the sign-ins of mw2-social clients, for a server that [took over its players](tools/README.md). |
 | `XENON_LIVE_SAVES_TOTAL_MB` | `4096` | Disk space for the saves of all players together. |
 
 ## Hosting it

@@ -1,8 +1,8 @@
 // Signs in, unlocks an achievement and prints what happens until + is pressed.
 //
-// The transport is that of ../common. What a Switch needs besides: sockets, enough memory for the threads (do
-// not run it as an applet), and to reconnect after sleep, which client.poll() does by itself.
-#include "curl_transport.hpp"
+// sdk/switch has the sockets and the keys. What is left to a port: enough memory for the threads (do not run it as
+// an applet). After sleep the client reconnects by itself.
+#include "xenon_live_nx.hpp"
 
 #include <cstdio>
 #include <switch.h>
@@ -46,14 +46,9 @@ void on_event(const xl_event& event) {
 }
 
 void run() {
-    const std::filesystem::path folder = "sdmc:/switch/xenon-live-demo";
-    std::filesystem::create_directories(folder);
-    const example::PlayerKey key(folder / "player.pem");
-    example::Transport transport(key, folder);
-    xenon_live::Client client({XENON_LIVE_URL, XENON_LIVE_AUDIENCE, key.public_key()}, transport, on_event);
-    client.start();
-    client.set_presence({TITLE, NETWORK_VERSION, "menus", "On the go", false, nullptr});
-    client.unlock(TITLE, 1);
+    xenon_live::nx::Live live({XENON_LIVE_URL, XENON_LIVE_AUDIENCE, "sdmc:/switch/xenon-live-demo"}, on_event);
+    live.client().set_presence({TITLE, NETWORK_VERSION, "menus", "On the go", false, nullptr});
+    live.client().unlock(TITLE, 1);
 
     PadState pad;
     padConfigureInput(1, HidNpadStyleSet_NpadStandard);
@@ -63,8 +58,7 @@ void run() {
         if (padGetButtonsDown(&pad) & HidNpadButton_Plus) {
             break;
         }
-        transport.pump(client);
-        client.poll();
+        live.update();
         consoleUpdate(nullptr);
     }
 }
@@ -73,7 +67,6 @@ void run() {
 
 int main() {
     consoleInit(nullptr);
-    socketInitializeDefault();
     try {
         run();
     } catch (const std::exception& error) {
@@ -81,7 +74,6 @@ int main() {
         consoleUpdate(nullptr);
         svcSleepThread(5'000'000'000);
     }
-    socketExit();
     consoleExit(nullptr);
     return 0;
 }
