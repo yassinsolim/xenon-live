@@ -33,6 +33,8 @@ mod messages;
 mod profile;
 #[path = "integration/recent.rs"]
 mod recent;
+#[path = "integration/saves.rs"]
+mod saves;
 #[path = "integration/v02.rs"]
 mod v02;
 
