@@ -25,6 +25,8 @@ mod achievements;
 mod leaderboards;
 #[path = "integration/lobbies.rs"]
 mod lobbies;
+#[path = "integration/messages.rs"]
+mod messages;
 #[path = "integration/profile.rs"]
 mod profile;
 #[path = "integration/recent.rs"]
