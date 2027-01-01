@@ -26,8 +26,19 @@ xenon-live is not affiliated with Microsoft or Xbox. There is no code or art of 
 | **Lobbies** | A browser with filters, and 8-character codes for private lobbies. Kept in memory and gone 45 seconds after the host is. |
 | **Recent players and messages** | The last 50 players met, and short messages between friends that are deleted after 7 days. |
 | **Cloud saves** | Encrypted by the game before they leave the device. Up to 2 MiB per slot and 16 MiB per player, with conflict detection. |
-| **Web pages** | Optional: server status, shareable gamer cards, and leaderboards. No cookies, nothing loaded from elsewhere. |
-| **SDK** | C11 and C++20 without dependencies, the XAM bridge, and working transports for the six platforms. |
+| **Web pages** | Optional: gamer cards to share, two players' achievements side by side, open lobbies, recent players and leaderboards. No cookies, nothing loaded from elsewhere. |
+| **SDK** | C11 and C++20 without dependencies, the XAM bridge, libraries for [Kotlin](sdk/kotlin), [Swift](sdk/swift) and [Switch](sdk/switch), and working transports for the six platforms. |
+
+## Have a look
+
+The web pages with made-up games and players, in memory and read-only:
+
+```bash
+docker build -t xenon-live . && docker run --rm -p 127.0.0.1:3078:3078 xenon-live --demo
+# or, with Rust: cargo run --release --locked -- --demo
+```
+
+Then open <http://127.0.0.1:3078/>.
 
 ## Quickstart
 

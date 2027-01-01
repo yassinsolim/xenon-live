@@ -132,13 +132,13 @@ impl Db {
 
 #[derive(Debug, Deserialize)]
 pub struct UnlockRequest {
-    title_id: TitleId,
-    id: u32,
+    pub(crate) title_id: TitleId,
+    pub(crate) id: u32,
     /// Asked for only when the server has no manifest of the title.
     #[serde(default)]
-    gamerscore: i64,
+    pub(crate) gamerscore: i64,
     /// When it happened, if that was before now: a client that was offline.
-    unlocked_at: Option<i64>,
+    pub(crate) unlocked_at: Option<i64>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -149,7 +149,7 @@ pub enum UnlockBody {
 }
 
 #[derive(Serialize)]
-struct Outcome {
+pub(crate) struct Outcome {
     title_id: TitleId,
     id: u32,
     already_unlocked: bool,
@@ -158,7 +158,7 @@ struct Outcome {
     rarity_pct: f64,
 }
 
-fn unlock_one(
+pub(crate) fn unlock_one(
     core: &mut Core,
     titles: &Titles,
     who: Xuid,

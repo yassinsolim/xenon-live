@@ -4,7 +4,7 @@
 
 use std::{error::Error, net::SocketAddr};
 
-use xenon_live::{App, Config, router, titles::Titles};
+use xenon_live::{App, Config, demo, router, titles::Titles};
 
 /// Default loopback bind address (intended behind a TLS reverse proxy).
 const LISTEN: &str = "127.0.0.1:3078";
@@ -19,8 +19,13 @@ fn switch(name: &str, default: bool) -> Result<bool, String> {
     }
 }
 
-#[tokio::main(worker_threads = 2)]
-async fn main() -> Result<(), Box<dyn Error>> {
+const USAGE: &str = "usage: xenon-live [--demo]
+
+Without arguments, the server, configured by environment variables (README.md).
+--demo  a showcase: the web pages with made-up players, in memory and read-only.
+        XENON_LIVE_LISTEN is the only variable it reads.";
+
+fn from_environment() -> Result<Config, Box<dyn Error>> {
     let mut config = Config::default();
     if let Ok(path) = std::env::var("XENON_LIVE_DB") {
         config.database = path.into();
@@ -38,11 +43,30 @@ async fn main() -> Result<(), Box<dyn Error>> {
         let size: u32 = size.parse().map_err(|_| "XENON_LIVE_SAVES_TOTAL_MB is a number of MiB")?;
         config.saves_total = i64::from(size) << 20;
     }
-    let listen = std::env::var("XENON_LIVE_LISTEN").unwrap_or_else(|_| LISTEN.to_owned());
+    Ok(config)
+}
 
-    let app = App::new(config)?;
+#[tokio::main(worker_threads = 2)]
+async fn main() -> Result<(), Box<dyn Error>> {
+    let arguments: Vec<String> = std::env::args().skip(1).collect();
+    let app = match arguments.iter().map(String::as_str).collect::<Vec<_>>()[..] {
+        [] => App::new(from_environment()?)?,
+        ["--demo"] => demo::app()?,
+        ["--help" | "-h"] => {
+            println!("{USAGE}");
+            return Ok(());
+        }
+        _ => {
+            eprintln!("{USAGE}");
+            std::process::exit(2);
+        }
+    };
+    let listen = std::env::var("XENON_LIVE_LISTEN").unwrap_or_else(|_| LISTEN.to_owned());
     let listener = tokio::net::TcpListener::bind(&listen).await?;
     println!("xenon-live: listening on {}, audience {}", listener.local_addr()?, app.config.audience);
+    if app.config.demo {
+        println!("xenon-live: a showcase with made-up players: http://{}/", listener.local_addr()?);
+    }
     tokio::spawn(app.clone().sweep());
     let service = router(app).into_make_service_with_connect_info::<SocketAddr>();
     axum::serve(listener, service).with_graceful_shutdown(asked_to_stop()).await?;

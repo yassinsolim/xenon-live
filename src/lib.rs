@@ -8,6 +8,7 @@ pub mod achievements;
 pub mod api;
 pub mod auth;
 pub mod db;
+pub mod demo;
 pub mod devices;
 pub mod leaderboards;
 pub mod limit;
@@ -77,6 +78,8 @@ pub struct Config {
     pub saves_total: i64,
     /// Whether the web pages are served.
     pub web: bool,
+    /// A showcase of made-up players: nothing can be changed, and the web pages list everyone.
+    pub demo: bool,
     /// Per address: challenges and sign-ins.
     pub auth_rate: Rate,
     /// Per address: new players.
@@ -114,6 +117,7 @@ impl Default for Config {
             saves: true,
             saves_total: 4 << 30,
             web: false,
+            demo: false,
             auth_rate: Rate { burst: 30.0, per_minute: 20.0 },
             register_rate: Rate { burst: 10.0, per_minute: 0.2 },
             user_rate: Rate { burst: 60.0, per_minute: 120.0 },
@@ -210,7 +214,8 @@ impl App {
 
 pub fn router(app: Arc<App>) -> Router {
     let pages = if app.config.web { web::router() } else { Router::new() };
-    Router::new()
+    let demo = app.config.demo;
+    let all = Router::new()
         .route("/health", get(api::health))
         .route("/v1/auth/challenge", post(api::challenge))
         .route("/v1/auth/verify", post(api::verify))
@@ -260,7 +265,8 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/ws", get(ws::upgrade))
         .merge(pages)
         .layer(DefaultBodyLimit::max(8 * 1024))
-        .with_state(app)
+        .with_state(app);
+    if demo { all.layer(axum::middleware::from_fn(demo::only_read)) } else { all }
 }
 
 /// Unix time in seconds.

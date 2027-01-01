@@ -134,6 +134,12 @@ impl Titles {
         Ok(Self(Arc::new(titles)))
     }
 
+    /// Of titles that are in no folder: those of the showcase.
+    pub(crate) fn of(titles: Vec<Title>) -> Result<Self, String> {
+        titles.iter().try_for_each(Title::check)?;
+        Ok(Self(Arc::new(titles.into_iter().map(|title| (title.title_id, title)).collect())))
+    }
+
     pub fn get(&self, id: TitleId) -> Option<&Title> {
         self.0.get(&id)
     }

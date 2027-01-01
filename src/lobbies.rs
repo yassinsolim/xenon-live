@@ -179,6 +179,44 @@ fn yes() -> bool {
     true
 }
 
+impl Lobbies {
+    /// A lobby as its host describes it, in place of the one they had.
+    pub(crate) fn list(&mut self, host: Xuid, request: LobbyRequest) -> Result<&Lobby, ApiError> {
+        self.sweep();
+        let code = loop {
+            let code = auth::random_code();
+            if !self.open.iter().any(|lobby| lobby.code == code) {
+                break code;
+            }
+        };
+        let lobby = Lobby {
+            id: hex::encode(crate::random::<16>()),
+            code,
+            host,
+            title_id: request.title_id,
+            network_version: request.network_version,
+            mode: request.mode,
+            map: request.map,
+            region: request.region,
+            label: request.label,
+            players: request.players,
+            max_players: request.max_players,
+            joinable: request.joinable,
+            private: request.private,
+            session: request.xsession_info,
+            join_token: request.join_token,
+            heard: Instant::now(),
+        };
+        lobby.check()?;
+        self.close_of(host);
+        if self.open.len() >= LOBBIES_MAX {
+            return Err(ApiError::busy());
+        }
+        self.open.push(lobby);
+        Ok(&self.open[self.open.len() - 1])
+    }
+}
+
 /// Lists the player's lobby, in place of the one they had.
 pub async fn open(
     State(app): State<Arc<App>>,
@@ -186,39 +224,8 @@ pub async fn open(
     Body(request): Body<LobbyRequest>,
 ) -> Answer<LobbyView> {
     let mut core = app.core();
-    core.lobbies.sweep();
-    let code = loop {
-        let code = auth::random_code();
-        if !core.lobbies.open.iter().any(|lobby| lobby.code == code) {
-            break code;
-        }
-    };
-    let lobby = Lobby {
-        id: hex::encode(crate::random::<16>()),
-        code,
-        host: who,
-        title_id: request.title_id,
-        network_version: request.network_version,
-        mode: request.mode,
-        map: request.map,
-        region: request.region,
-        label: request.label,
-        players: request.players,
-        max_players: request.max_players,
-        joinable: request.joinable,
-        private: request.private,
-        session: request.xsession_info,
-        join_token: request.join_token,
-        heard: Instant::now(),
-    };
-    lobby.check()?;
-    core.lobbies.close_of(who);
-    if core.lobbies.open.len() >= LOBBIES_MAX {
-        return Err(ApiError::busy());
-    }
-    let answer = view(&core, &app.config.titles, &lobby)?;
-    core.lobbies.open.push(lobby);
-    Ok(Json(answer))
+    let lobby = core.lobbies.list(who, request)?.clone();
+    view(&core, &app.config.titles, &lobby).map(Json)
 }
 
 /// All of it is optional: `{}` only says that the lobby is still there.
