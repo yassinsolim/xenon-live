@@ -2,8 +2,10 @@
 #include "xenon_live_nx.hpp"
 
 #include <cstdio>
+#define MBEDTLS_ALLOW_PRIVATE_ACCESS // as in keys_mbedtls.cpp
 #include <mbedtls/ecdsa.h>
 #include <mbedtls/sha256.h>
+#include <mbedtls/version.h>
 #include <switch.h>
 
 namespace {
@@ -27,12 +29,18 @@ struct Folder {
     std::filesystem::path path;
 };
 
+#if MBEDTLS_VERSION_MAJOR >= 3
+constexpr auto sha256_of = mbedtls_sha256;
+#else
+constexpr auto sha256_of = mbedtls_sha256_ret;
+#endif
+
 bool verifies(const xenon_live::PublicKey& key, std::string_view text, std::span<const std::uint8_t> signature) {
     std::uint8_t hash[32];
     mbedtls_ecdsa_context context;
     mbedtls_ecdsa_init(&context);
     const bool good =
-        mbedtls_sha256_ret(reinterpret_cast<const std::uint8_t*>(text.data()), text.size(), hash, 0) == 0 &&
+        sha256_of(reinterpret_cast<const std::uint8_t*>(text.data()), text.size(), hash, 0) == 0 &&
         mbedtls_ecp_group_load(&context.grp, MBEDTLS_ECP_DP_SECP256R1) == 0 &&
         mbedtls_ecp_point_read_binary(&context.grp, &context.Q, key.data(), key.size()) == 0 &&
         mbedtls_ecdsa_read_signature(&context, hash, sizeof hash, signature.data(), signature.size()) == 0;
