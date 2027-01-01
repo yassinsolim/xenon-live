@@ -53,6 +53,9 @@ async fn a_page_is_read_at_the_place_it_is_asked_for() {
         player.post(&server, &board, json!({ "score": 1000 - n })).await;
     }
     let me = server.player("Middle").await;
+    // The 21st score shares 980 with the 21st page: it is put after it by
+    // `updated_at`, which is only whole seconds, so the second must pass.
+    tokio::time::sleep(Duration::from_millis(1100)).await;
     me.post(&server, &board, json!({ "score": 980 })).await;
     let ranks = |view: &Value| -> Vec<i64> {
         view["entries"].as_array().unwrap().iter().map(|row| row["rank"].as_i64().unwrap()).collect()
@@ -63,8 +66,9 @@ async fn a_page_is_read_at_the_place_it_is_asked_for() {
     // Around is read from the middle: one of the better, one of the worse.
     let (_, around) = me.get(&server, &format!("{}?scope=around&limit=3", board)).await;
     // The window is put by how many rows stand before theirs: of a page of
-    // three, one is read from before them.
-    assert_eq!(ranks(&around), [20, 21, 21], "the 21st of 31 stands with ten above them");
+    // three, one is read from before them. The 21st page stands before them
+    // (an older `updated_at` at the same place), so there are twenty-one.
+    assert_eq!(ranks(&around), [21, 21, 23], "the 21st of 31 stands with ten above them");
     assert_eq!(around["entries"][1]["xuid"], me.xuid);
     // A page that begins past the end is empty, not an error.
     let (_, view) = me.get(&server, &format!("{}?offset=40", board)).await;
