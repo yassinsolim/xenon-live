@@ -23,6 +23,8 @@ use xenon_live::{App, Config, auth, limit::Rate, models::Xuid, random, router};
 mod achievements;
 #[path = "integration/leaderboards.rs"]
 mod leaderboards;
+#[path = "integration/lobbies.rs"]
+mod lobbies;
 #[path = "integration/profile.rs"]
 mod profile;
 #[path = "integration/v02.rs"]
