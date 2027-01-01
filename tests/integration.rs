@@ -404,6 +404,15 @@ async fn an_address_is_held_to_its_rate() {
     assert_eq!(refused.status(), 429);
     assert!(refused.headers().contains_key("retry-after"));
     assert_eq!(ask("192.0.2.2").await.status(), 200);
+    // An IPv6 client has a whole /64 to itself: every address of it is the same client.
+    for address in ["2001:db8:0:1::1", "2001:db8:0:1::2", "2001:db8:0:1:ffff::3"] {
+        assert_eq!(ask(address).await.status(), 200);
+    }
+    assert_eq!(ask("2001:db8:0:1::4").await.status(), 429);
+    assert_eq!(ask("2001:db8:0:2::1").await.status(), 200);
+    // An IPv4 address written as IPv6 is still that address.
+    assert_eq!(ask("::ffff:192.0.2.1").await.status(), 429);
+    assert_eq!(ask("::ffff:192.0.2.3").await.status(), 200);
 }
 
 // ---- profiles ----

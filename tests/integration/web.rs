@@ -122,6 +122,22 @@ async fn two_cards_are_compared_and_only_codes_that_were_given_are_shown() {
 }
 
 #[tokio::test]
+async fn a_card_leaves_out_what_was_only_played_hidden() {
+    let server = Server::with(|config| {
+        config.web = true;
+        config.web_rate = free();
+    })
+    .await;
+    let a = server.player("Alpha").await;
+    let unlock = |title: &str| json!({ "title_id": title, "id": 1, "gamerscore": 10 });
+    a.post(&server, "/v1/achievements/unlock", unlock(TITLE_A)).await;
+    patch(&a, &server, json!({ "appearance": "appear_offline" })).await;
+    a.post(&server, "/v1/achievements/unlock", unlock(TITLE_B)).await;
+    let card = page(&server, &format!("/u/{}", a.code)).await.2.to_lowercase();
+    assert!(card.contains(TITLE_A) && !card.contains(TITLE_B), "{card}");
+}
+
+#[tokio::test]
 async fn the_showcase_can_only_be_looked_at() {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let root = format!("http://{}", listener.local_addr().unwrap());

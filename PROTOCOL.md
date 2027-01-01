@@ -473,7 +473,7 @@ WebSocket-only error codes (sent inside `{"type": "error", "code": ..., "message
 
 ## 7. Rate Limits & Default Caps
 
-All rate limits use in-memory token buckets (`burst` + steady `per_minute` refill). Buckets are evicted by the background sweep (every 30 s) once full again.
+All rate limits use in-memory token buckets (`burst` + steady `per_minute` refill). Buckets are evicted by the background sweep (every 30 s) once full again. "Per IP" is one IPv4 address or one IPv6 `/64`.
 
 | Scope | Limit / Cap | Default |
 |---|---|---|
