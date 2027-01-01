@@ -19,8 +19,26 @@ use tokio_tungstenite::{
 };
 use xenon_live::{App, Config, auth, limit::Rate, models::Xuid, random, router};
 
+#[path = "integration/achievements.rs"]
+mod achievements;
+#[path = "integration/devices.rs"]
+mod devices;
+#[path = "integration/leaderboards.rs"]
+mod leaderboards;
+#[path = "integration/lobbies.rs"]
+mod lobbies;
+#[path = "integration/messages.rs"]
+mod messages;
+#[path = "integration/profile.rs"]
+mod profile;
+#[path = "integration/recent.rs"]
+mod recent;
+#[path = "integration/saves.rs"]
+mod saves;
 #[path = "integration/v02.rs"]
 mod v02;
+#[path = "integration/web.rs"]
+mod web;
 
 const AUDIENCE: &str = "social.test";
 const TITLE_A: &str = "fffe0001";

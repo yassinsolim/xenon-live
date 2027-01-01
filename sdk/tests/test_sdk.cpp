@@ -836,6 +836,49 @@ void the_game_searches_sessions_and_invites() {
     EQUAL(bridge.XInviteSend(0, 1, 0x700, 0, 0), Bridge::FUNCTION_FAILED); // no answer in time
 }
 
+void what_is_read_back_from_the_server() {
+    // A code that is typed loosely, with the letters that go astray.
+    char code[XL_CODE_TEXT];
+    CHECK(xl_code_normalize("oIL0-00O0", code));
+    EQUAL(std::string(code), std::string("0110-0000"));
+    // Whitespace is of no moment, and what is said twice.
+    CHECK(xl_code_normalize("  rxcd -  nvx5 ", code));
+    EQUAL(std::string(code), std::string("RXCD-NVX5"));
+    CHECK(xl_code_normalize("RXCD-NVX5", code));
+    EQUAL(std::string(code), std::string("RXCD-NVX5"));
+    // What is too short, too long, or of a letter that is not there.
+    CHECK(!xl_code_normalize("", code) && !xl_code_normalize("A", code) &&
+          !xl_code_normalize("RXCD NVX5 RXCD NVX5", code));
+
+    // A depth of thirty-two is read: of many more there is no reading.
+    CHECK(json(std::string(32, '[').append(std::string(32, ']')).c_str()).data != nullptr);
+    CHECK(json(std::string(5000, '[').append(std::string(5000, ']')).c_str()).data == nullptr);
+
+    // A score that is read back whole, and one that is cut off in the middle.
+    const std::string whole =
+        R"({"xuid":"0009698bea63dc44","gamertag":"Alpha","friend_code":"RXCD-NVX5","avatar_id":7,)"
+        R"("score":9000,"updated_at":1800000000,"rank":2,"stats":"{\"drift_best\":1234}"})";
+    xl_score score;
+    CHECK(xl_read_score(json(whole.c_str()), &score));
+    EQUAL(score.score, 9000);
+    EQUAL(score.rank, 2);
+    CHECK(std::string(score.stats) == R"("{\"drift_best\":1234}")");
+    CHECK(std::string(score.friend_code) == std::string("RXCD-NVX5"));
+    // What a server tells of a score with no number is not read at all.
+    CHECK(!xl_read_score(json(R"({"xuid":"0009698bea63dc44","score":"many"})"), &score));
+    CHECK(!xl_read_score(json(R"({"score":9000})"), &score));
+    // A gamertag that is longer than the field is put out of it: the rest of
+    // the score is still read.
+    std::string long_tag = R"({"xuid":"0009698bea63dc44","gamertag":")" + std::string(15, 'x') + R"(",)"
+                           R"("friend_code":"RXCD-NVX5","score":1})";
+    CHECK(xl_read_score(json(long_tag.c_str()), &score));
+    EQUAL(std::string(score.gamertag), std::string(15, 'x'));
+    long_tag = R"({"xuid":"0009698bea63dc44","gamertag":")" + std::string(16, 'x') + R"(",)"
+               R"("friend_code":"RXCD-NVX5","score":1})";
+    CHECK(xl_read_score(json(long_tag.c_str()), &score));
+    CHECK(std::strlen(score.gamertag) < 16);
+}
+
 void a_late_answer_leaves_the_guest_alone() {
     Console console;
     console.sign_in();
@@ -871,6 +914,7 @@ int main() {
         TEST(what_goes_into_a_path_or_a_body_is_escaped),
         TEST(a_save_comes_back_as_it_went),
         TEST(players_and_lobbies_are_read),
+        TEST(what_is_read_back_from_the_server),
         TEST(the_game_sees_who_plays),
         TEST(the_game_unlocks_achievements_offline),
         TEST(the_game_enumerates_achievements),
