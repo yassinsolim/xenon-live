@@ -3,7 +3,10 @@
 
 use std::time::Duration;
 
-use xenon_live::{limit::{Bucket, Limiter, Rate}, ApiError};
+use xenon_live::{
+    ApiError,
+    limit::{Bucket, Limiter, Rate},
+};
 
 /// One token a second, two at once.
 fn rate() -> Rate {
