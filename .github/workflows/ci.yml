@@ -140,6 +140,7 @@ jobs:
     runs-on: ubuntu-latest
     env:
       XENON_LIVE_AUDIENCE: social.test
+      XENON_LIVE_TITLES_DIR: examples/titles
     steps:
       - uses: actions/checkout@v4
       - uses: Swatinem/rust-cache@v2
