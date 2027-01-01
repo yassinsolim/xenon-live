@@ -21,6 +21,8 @@ use xenon_live::{App, Config, auth, limit::Rate, models::Xuid, random, router};
 
 #[path = "integration/achievements.rs"]
 mod achievements;
+#[path = "integration/devices.rs"]
+mod devices;
 #[path = "integration/leaderboards.rs"]
 mod leaderboards;
 #[path = "integration/lobbies.rs"]
