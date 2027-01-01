@@ -31,6 +31,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
     if let Some(folder) = std::env::var_os("XENON_LIVE_TITLES_DIR").filter(|folder| !folder.is_empty()) {
         config.titles = Titles::load(folder.as_ref())?;
     }
+    config.mw2_auth = switch("XENON_LIVE_MW2_AUTH", config.mw2_auth)?;
     config.web = switch("XENON_LIVE_PUBLIC_WEB", config.web)?;
     config.saves = switch("XENON_LIVE_SAVES_ENABLED", config.saves)?;
     if let Ok(size) = std::env::var("XENON_LIVE_SAVES_TOTAL_MB") {

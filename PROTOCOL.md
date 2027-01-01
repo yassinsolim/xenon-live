@@ -86,6 +86,8 @@ friend_code = crockford_base32(top_40_bits(
 
    The XUID in the signed text is always the one derived from the **signing key**. The `xuid` in the response is the **account's**, which is another one on a linked device (below): use that everywhere else.
 
+   A server that took over the players of mw2-social can set `XENON_LIVE_MW2_AUTH=1`. It then also accepts signatures over the same text with `mw2-social-auth-v1` as its first line. New clients never sign that one.
+
 ### Linking Another Device
 
 A key never leaves its device, so a second device makes its own and links it to the account. XUID, friend code, friends, Gamerscore and saves are then the same on both. At most **8** devices per account.

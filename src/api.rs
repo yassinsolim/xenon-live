@@ -131,8 +131,11 @@ pub async fn verify(
     }
     let key = parse_key(&request.public_key)?;
     let xuid = key.xuid();
-    let message = auth::message(&app.config.audience, &request.nonce, xuid);
-    if !key.verify(message.as_bytes(), &request.signature) {
+    let signed = |message: String| key.verify(message.as_bytes(), &request.signature);
+    let audience = &app.config.audience;
+    if !signed(auth::message(audience, &request.nonce, xuid))
+        && !(app.config.mw2_auth && signed(auth::mw2_message(audience, &request.nonce, xuid)))
+    {
         return Err(bad_signature());
     }
     let mut core = app.core();

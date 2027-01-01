@@ -73,6 +73,12 @@ pub fn message(audience: &str, nonce: &str, xuid: Xuid) -> String {
     format!("xenon-live-auth-v1\n{audience}\n{nonce}\n{xuid}")
 }
 
+/// What the clients of mw2-social sign, the server this one grew out of. Only
+/// taken with [`crate::Config::mw2_auth`]: by a server that took over its players.
+pub fn mw2_message(audience: &str, nonce: &str, xuid: Xuid) -> String {
+    format!("mw2-social-auth-v1\n{audience}\n{nonce}\n{xuid}")
+}
+
 /// What a new device signs to be linked to an account. The pairing code is in
 /// it, so the signature is good for that one account; `xuid` is still the one
 /// made from the new device's own key.

@@ -53,6 +53,8 @@ pub struct Config {
     pub database: PathBuf,
     /// The host name clients are configured to reach; signed during authentication.
     pub audience: String,
+    /// Whether sign-ins as the clients of mw2-social sign them are good as well.
+    pub mw2_auth: bool,
     pub challenge_ttl: Duration,
     pub token_ttl: Duration,
     pub invite_ttl: Duration,
@@ -96,6 +98,7 @@ impl Default for Config {
         Self {
             database: "xenon-live.db".into(),
             audience: "localhost".into(),
+            mw2_auth: false,
             challenge_ttl: Duration::from_secs(60),
             token_ttl: Duration::from_secs(24 * 3600),
             invite_ttl: Duration::from_secs(600),

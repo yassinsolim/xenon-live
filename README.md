@@ -105,6 +105,7 @@ Environment variables, all optional. The on/off ones take `1` or `0`.
 | `XENON_LIVE_TITLES_DIR` | none | The folder of [title manifests](examples/titles/README.md). |
 | `XENON_LIVE_PUBLIC_WEB` | `0` | `1` turns on the web pages. Anyone with a friend code can then see that player's card. |
 | `XENON_LIVE_SAVES_ENABLED` | `1` | `0` turns off cloud saves. |
+| `XENON_LIVE_MW2_AUTH` | `0` | `1` also accepts the sign-ins of mw2-social clients, for a server that [took over its players](tools/README.md). |
 | `XENON_LIVE_SAVES_TOTAL_MB` | `4096` | Disk space for the saves of all players together. |
 
 ## Hosting it

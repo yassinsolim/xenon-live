@@ -19,6 +19,8 @@ Environment=XENON_LIVE_AUDIENCE=social.example.com
 #Environment=XENON_LIVE_TITLES_DIR=/etc/xenon-live/titles
 #Environment=XENON_LIVE_SAVES_ENABLED=0
 #Environment=XENON_LIVE_SAVES_TOTAL_MB=4096
+# For a server that took over the players of mw2-social, see tools/README.md:
+#Environment=XENON_LIVE_MW2_AUTH=1
 ExecStart=/usr/local/bin/xenon-live
 Restart=on-failure
 RestartSec=2
