@@ -1,11 +1,13 @@
 #include "keys.hpp"
 
+#define MBEDTLS_ALLOW_PRIVATE_ACCESS // the group and the point of a key, in mbedTLS 3
 #include <mbedtls/ecdsa.h>
 #include <mbedtls/ecp.h>
 #include <mbedtls/gcm.h>
 #include <mbedtls/pk.h>
 #include <mbedtls/sha1.h>
 #include <mbedtls/sha256.h>
+#include <mbedtls/version.h>
 #include <switch.h>
 
 namespace example {
@@ -20,6 +22,33 @@ int console_random(void*, unsigned char* out, std::size_t size) {
 mbedtls_pk_context* pk(void* key) {
     return static_cast<mbedtls_pk_context*>(key);
 }
+
+// devkitPro has mbedTLS 2.28, others have 3.
+#if MBEDTLS_VERSION_MAJOR >= 3
+int parse_key(mbedtls_pk_context* key, const std::uint8_t* pem, std::size_t size) {
+    return mbedtls_pk_parse_key(key, pem, size, nullptr, 0, console_random, nullptr);
+}
+
+int sign_hash(mbedtls_pk_context* key, const std::uint8_t (&hash)[32], std::uint8_t (&der)[MBEDTLS_ECDSA_MAX_LEN],
+              std::size_t& size) {
+    return mbedtls_pk_sign(key, MBEDTLS_MD_SHA256, hash, sizeof hash, der, sizeof der, &size, console_random, nullptr);
+}
+
+constexpr auto sha256_of = mbedtls_sha256;
+constexpr auto sha1_of = mbedtls_sha1;
+#else
+int parse_key(mbedtls_pk_context* key, const std::uint8_t* pem, std::size_t size) {
+    return mbedtls_pk_parse_key(key, pem, size, nullptr, 0);
+}
+
+int sign_hash(mbedtls_pk_context* key, const std::uint8_t (&hash)[32], std::uint8_t (&der)[MBEDTLS_ECDSA_MAX_LEN],
+              std::size_t& size) {
+    return mbedtls_pk_sign(key, MBEDTLS_MD_SHA256, hash, sizeof hash, der, &size, console_random, nullptr);
+}
+
+constexpr auto sha256_of = mbedtls_sha256_ret;
+constexpr auto sha1_of = mbedtls_sha1_ret;
+#endif
 
 struct Gcm {
     explicit Gcm(const SaveKey& key) {
@@ -38,8 +67,8 @@ PlayerKey::PlayerKey(const std::filesystem::path& file) : key_(new mbedtls_pk_co
     mbedtls_pk_init(pk(key_));
     if (const std::string pem = read_file(file); !pem.empty()) {
         // The size counts the terminating zero.
-        if (mbedtls_pk_parse_key(pk(key_), reinterpret_cast<const std::uint8_t*>(pem.c_str()), pem.size() + 1, nullptr,
-                                 0) != 0) { // not replaced by a new one: that would be another account
+        if (parse_key(pk(key_), reinterpret_cast<const std::uint8_t*>(pem.c_str()), pem.size() + 1) != 0) {
+            // Not replaced by a new one: that would be another account.
             throw std::runtime_error("not a key: " + file.string());
         }
         return;
@@ -74,8 +103,7 @@ bool PlayerKey::sign(std::span<const std::uint8_t> message, std::uint8_t (&signa
                      std::size_t& size) const {
     std::uint8_t hash[32];
     std::uint8_t der[MBEDTLS_ECDSA_MAX_LEN];
-    if (mbedtls_sha256_ret(message.data(), message.size(), hash, 0) != 0 ||
-        mbedtls_pk_sign(pk(key_), MBEDTLS_MD_SHA256, hash, sizeof hash, der, &size, console_random, nullptr) != 0 ||
+    if (sha256_of(message.data(), message.size(), hash, 0) != 0 || sign_hash(pk(key_), hash, der, size) != 0 ||
         size > sizeof signature) {
         return false;
     }
@@ -116,7 +144,7 @@ void random(std::uint8_t* out, std::size_t size) {
 
 std::array<std::uint8_t, 20> sha1(std::string_view text) {
     std::array<std::uint8_t, 20> out{};
-    if (mbedtls_sha1_ret(reinterpret_cast<const std::uint8_t*>(text.data()), text.size(), out.data()) != 0) {
+    if (sha1_of(reinterpret_cast<const std::uint8_t*>(text.data()), text.size(), out.data()) != 0) {
         throw std::runtime_error("no SHA-1");
     }
     return out;
